@@ -6,8 +6,8 @@ import json
 
 import typer
 
-from trialpred import config, db, queries
-from trialpred.ingest import ctgov
+from trialpred import config, db, labels, queries
+from trialpred.ingest import ctgov, fda
 
 app = typer.Typer(help=f"Clinical trial outcome predictor. {config.DISCLAIMER}", no_args_is_help=True)
 
@@ -20,6 +20,25 @@ def ingest(
     """Download industry Phase 2/3 trials from ClinicalTrials.gov into the local DB."""
     n = ctgov.ingest(since=since, max_pages=max_pages, progress=typer.echo)
     typer.echo(f"Done: {n} studies upserted into {config.DB_PATH}")
+
+
+@app.command("ingest-fda")
+def ingest_fda():
+    """Download openFDA Drugs@FDA approvals (used for Phase 3 -> approval labels)."""
+    fda.ingest(progress=typer.echo)
+
+
+@app.command("build-labels")
+def build_labels(
+    cutoff: str = typer.Option(None, help="Data cutoff date YYYY-MM-DD (default today)."),
+    window_years: float = typer.Option(3.0, help="Years after primary completion to observe an outcome."),
+):
+    """Derive proxy outcome labels (with resolution dates) into the `labels` table."""
+    with db.connect() as conn:
+        lab = labels.run(conn, cutoff=cutoff, window_years=window_years)
+    known = lab[lab["label"].notna()]
+    typer.echo(f"{len(lab)} trials, {len(known)} labelled, positive rate {known['label'].mean():.2f}")
+    typer.echo(known.groupby(["phase_group", "label_source"]).size().to_string())
 
 
 @app.command()
