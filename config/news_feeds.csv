@@ -1,0 +1,7 @@
+name,url
+Fierce Biotech (via Google News),https://news.google.com/rss/search?q=site:fiercebiotech.com+when:30d&hl=en-US&gl=US&ceid=US:en
+Fierce Biotech clinical (via Google News),https://news.google.com/rss/search?q=site:fiercebiotech.com+(phase+OR+trial+OR+FDA)+when:30d&hl=en-US&gl=US&ceid=US:en
+PR Newswire Biotechnology,https://www.prnewswire.com/rss/health-latest-news/biotechnology-list.rss
+PR Newswire Health,https://www.prnewswire.com/rss/health-latest-news/health-latest-news-list.rss
+BioSpace,https://www.biospace.com/news.rss
+Topline results (via Google News),https://news.google.com/rss/search?q=%22topline+results%22+phase+when:30d&hl=en-US&gl=US&ceid=US:en

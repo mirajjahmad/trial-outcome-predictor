@@ -86,6 +86,7 @@ def refresh(full: bool = typer.Option(False, help="Full CT.gov download instead 
     ingest_tickers()
     build_labels(cutoff=None, window_years=3.0)
     train()
+    enrich(labelled_limit=0)
 
 
 @app.command()
@@ -96,6 +97,7 @@ def catalysts(
     all_sponsors: bool = typer.Option(False, help="Include unlisted / unmatched sponsors."),
     csv: str = typer.Option(None, help="Also write the table to this CSV path."),
     limit: int = typer.Option(50),
+    news: bool = typer.Option(False, help="Add linked news / paper counts (run `trialpred enrich` first)."),
 ):
     """Upcoming readouts for listed companies with predicted success probability and confidence."""
     from trialpred.catalysts import upcoming_catalysts
@@ -106,6 +108,11 @@ def catalysts(
     if df.empty:
         typer.echo("No matching catalysts.")
         return
+    if news:
+        from trialpred.enrich import add_news_columns
+
+        with db.connect() as conn:
+            df = add_news_columns(conn, df)
     if csv:
         df.to_csv(csv, index=False)
     for r in df.head(limit).itertuples():
@@ -113,7 +120,119 @@ def catalysts(
             f"{r.primary_completion_date}  {str(r.ticker or '-'):<6} {r.phases:<6} p={r.p_success:.2f} "
             f"({r.confidence:<6}) {r.nct_id}  {(r.brief_title or '')[:60]}"
         )
+        if news and r.news_n:
+            flag = f"  ** drug headline {r.readout_news}: readout may already be out" if r.readout_news else ""
+            typer.echo(f"{'':>12}news[{r.news_n}] {r.news_sentiment or 'neutral'}: {r.latest_news[:90]}{flag}")
     typer.echo(f"{len(df)} catalysts (showing {min(limit, len(df))}). p = model probability of the success proxy.")
+
+
+def _catalyst_frame(conn, days: int = 180):
+    from trialpred.catalysts import upcoming_catalysts
+
+    return upcoming_catalysts(conn, days=days)
+
+
+@app.command("ingest-pubmed")
+def ingest_pubmed(
+    upcoming: bool = typer.Option(True, help="Search papers for upcoming catalyst trials."),
+    labelled: bool = typer.Option(False, help="Search papers for labelled historical trials (for the label check)."),
+    limit: int = typer.Option(None, help="Max trials to search this run (resumable; already-searched trials are skipped)."),
+):
+    """Find PubMed papers that report each trial (by NCT number); tag them with readout sentiment."""
+    from trialpred.ingest import pubmed
+
+    with db.connect() as conn:
+        ids: list[str] = []
+        if upcoming:
+            ids += _catalyst_frame(conn)["nct_id"].tolist()
+        if labelled:
+            # most informative first: Phase 3 and trials with posted results
+            ids += [r[0] for r in conn.execute(
+                "SELECT l.nct_id FROM labels l JOIN trials t USING (nct_id) WHERE l.label IS NOT NULL "
+                "ORDER BY (l.phase_group = 'P3') DESC, t.has_results DESC, t.primary_completion_date DESC")]
+        ids = list(dict.fromkeys(ids))[:limit] if limit else list(dict.fromkeys(ids))
+        n = pubmed.ingest(conn, ids, progress=typer.echo)
+    typer.echo(f"PubMed: {n} new paper-trial links")
+
+
+@app.command("ingest-news")
+def ingest_news(
+    search: bool = typer.Option(True, help="Also run a Google News search per upcoming catalyst."),
+    max_queries: int = typer.Option(40, help="Cap on per-catalyst searches."),
+):
+    """Fetch biotech news RSS feeds (config/news_feeds.csv) and per-catalyst news searches."""
+    from trialpred import enrich
+    from trialpred.ingest import news
+
+    with db.connect() as conn:
+        news.ingest(conn, progress=typer.echo)
+        if search:
+            cat = _catalyst_frame(conn, days=120)
+            if not cat.empty:
+                cat = cat[cat["phases"].str.contains("3")].head(max_queries) if len(cat) > max_queries else cat
+                enrich.search_catalyst_news(conn, cat, max_queries=max_queries, progress=typer.echo)
+
+
+@app.command("ingest-sec")
+def ingest_sec(days: int = typer.Option(365, help="Filings from the last N days.")):
+    """8-K filings for catalyst companies (needs SEC_USER_AGENT='Name email')."""
+    from datetime import date, timedelta
+
+    from trialpred.ingest import sec
+
+    with db.connect() as conn:
+        tickers = _catalyst_frame(conn)["ticker"].dropna().unique().tolist()
+        sec.ingest(conn, tickers, since=(date.today() - timedelta(days=days)).isoformat(), progress=typer.echo)
+
+
+@app.command()
+def enrich(labelled_limit: int = typer.Option(0, help="Also search PubMed for N labelled historical trials.")):
+    """Run all enrichment steps: news feeds + searches, PubMed, SEC 8-Ks (if configured)."""
+    ingest_news(search=True, max_queries=40)
+    ingest_pubmed(upcoming=True, labelled=False, limit=None)
+    if labelled_limit:
+        ingest_pubmed(upcoming=False, labelled=True, limit=labelled_limit)
+    ingest_sec(days=365)
+
+
+@app.command("label-check")
+def label_check():
+    """Compare proxy outcome labels with published-paper sentiment; writes reports/label_check.md."""
+    from trialpred import enrich as enrich_mod
+
+    with db.connect() as conn:
+        rep = enrich_mod.label_check_report(enrich_mod.label_check(conn))
+    out = config.PROJECT_ROOT / "reports" / "label_check.md"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(rep + "\n", encoding="utf-8")
+    typer.echo(rep)
+
+
+@app.command()
+def context(nct_id: str, ticker: str = typer.Option(None)):
+    """Papers, news and SEC filings linked to one trial."""
+    from trialpred import enrich as enrich_mod
+    from trialpred.ingest.tickers import TickerMatcher
+
+    with db.connect() as conn:
+        t = queries.get_trial(conn, nct_id.upper())
+        if not t:
+            typer.echo(f"{nct_id} not in database")
+            raise typer.Exit(1)
+        ticker = ticker or TickerMatcher(conn).match(t["lead_sponsor"])
+        c = enrich_mod.trial_context(conn, nct_id.upper(), ticker=ticker)
+    typer.echo(f"{nct_id}  {t['lead_sponsor']} ({ticker or 'unlisted'})  {t['brief_title']}")
+    typer.echo(f"Search terms: {c['terms']}")
+    typer.echo(f"\nPapers ({len(c['publications'])}):")
+    for p in c["publications"]:
+        tag = "design" if p["is_design"] else {1: "+", -1: "-", 0: "?"}[p["sentiment"]]
+        typer.echo(f"  [{tag}] {p['pub_date']} PMID {p['pmid']}  {p['title'][:90]}")
+    typer.echo(f"\nNews ({len(c['news'])}):")
+    for n in c["news"]:
+        typer.echo(f"  [{ {1: '+', -1: '-', 0: '?'}[n['sentiment']] }] {n['published']} {n['source'][:20]:<20} {n['title'][:90]}")
+    typer.echo(f"\nSEC 8-K filings ({len(c['filings'])}):")
+    for f in c["filings"]:
+        typer.echo(f"  {f['filed']} {f['what']}  {f['url']}")
 
 
 @app.command()

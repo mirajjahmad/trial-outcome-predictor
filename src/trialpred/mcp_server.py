@@ -42,10 +42,16 @@ def upcoming_catalysts(
         return f"No listed-company readouts found in the next {days} days."
     if sort_by.startswith("prob"):
         df = df.sort_values("p_success", ascending=False)
+    df = df.head(limit)
+    with db.connect() as conn:
+        from trialpred.enrich import add_news_columns
+
+        df = add_news_columns(conn, df)
     lines = [
         f"{r.ticker}, {r.phases} trial {r.nct_id}, {(r.brief_title or '')[:70]}. Expected around "
         f"{r.primary_completion_date}. Success probability {r.p_success:.0%}, {r.confidence} confidence."
-        for r in df.head(limit).itertuples()
+        + (f" A recent headline about this drug was {r.readout_news}, so results may already be out; check the news." if r.readout_news else "")
+        for r in df.itertuples()
     ]
     return f"{len(df)} readouts found. " + "\n".join(lines) + "\n" + config.DISCLAIMER
 
@@ -62,6 +68,72 @@ def trial_details(nct_id: str) -> str:
         f"Status {t['overall_status']}. Enrollment {t['enrollment_count']} ({t['enrollment_type']}). "
         f"Primary completion {t['primary_completion_date']}."
     )
+
+
+_SENT = {1: "positive", -1: "negative", 0: "neutral"}
+
+
+@mcp.tool()
+def trial_news(nct_id_or_ticker: str, limit: int = 5) -> str:
+    """Recent news headlines, PubMed papers and SEC 8-K filings linked to one trial (give its NCT
+    number) or to a company's upcoming readouts (give its stock ticker). Headlines are tagged positive,
+    negative or neutral by a simple keyword rule. Run refresh_news first for the latest headlines."""
+    from trialpred import enrich
+    from trialpred.ingest.tickers import TickerMatcher
+
+    key = nct_id_or_ticker.strip().upper()
+    with db.connect() as conn:
+        if key.startswith("NCT"):
+            t = queries.get_trial(conn, key)
+            if not t:
+                return f"{key} is not in the local database."
+            ncts, ticker = [key], TickerMatcher(conn).match(t["lead_sponsor"])
+        else:
+            from trialpred.catalysts import upcoming_catalysts as _catalysts
+
+            try:
+                cat = _catalysts(conn, days=365)
+            except FileNotFoundError:
+                return "No trained model yet. Run: uv run trialpred refresh --full"
+            ncts = cat.loc[cat["ticker"] == key, "nct_id"].tolist()[:3] if not cat.empty else []
+            ticker = key
+            if not ncts:
+                return f"No upcoming readouts found for ticker {key} in the next year."
+        parts, seen = [], set()
+        for nct in ncts:
+            c = enrich.trial_context(conn, nct, ticker=ticker)
+            news = [n for n in c["news"] if n["title"] not in seen][:limit]
+            seen |= {n["title"] for n in news}
+            papers = [p for p in c["publications"] if not p["is_design"]]
+            s = f"{nct}, {c['trial']['brief_title'][:80]}."
+            if papers:
+                s += f" {len(papers)} published papers, latest: {papers[0]['title'][:100]} ({_SENT[papers[0]['sentiment']]})."
+            if news:
+                s += " News: " + " ".join(f"{n['published'] or ''} {n['source']}: {n['title']} ({_SENT[n['sentiment']]})." for n in news)
+            if not papers and not news:
+                s += " No linked news or papers yet."
+            parts.append(s)
+        f = enrich.filings(conn, ticker)
+        if f:
+            parts.append("Recent SEC 8-K filings: " + "; ".join(f"{x['filed']} {x['what'] or '8-K'}" for x in f[:3]) + ".")
+    return "\n".join(parts) + "\n" + config.DISCLAIMER
+
+
+@mcp.tool()
+def refresh_news() -> str:
+    """Fetch the latest biotech headlines (Fierce Biotech via Google News, PR Newswire, BioSpace) and
+    run a news search for upcoming phase 3 readouts. Takes about a minute."""
+    import io
+    from contextlib import redirect_stdout
+
+    from trialpred.cli import ingest_news
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        ingest_news(search=True, max_queries=25)
+    with db.connect() as conn:
+        n = conn.execute("SELECT COUNT(*) FROM news WHERE fetched_at >= datetime('now', '-1 hour')").fetchone()[0]
+    return f"News refreshed: {n} headlines fetched or updated in the last hour."
 
 
 def main() -> None:
