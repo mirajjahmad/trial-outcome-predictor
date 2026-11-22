@@ -30,3 +30,4 @@ data/*.db-*
 data/models/
 data/*.csv
 data/*.html
+data/*.log
