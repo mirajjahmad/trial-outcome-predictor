@@ -61,3 +61,7 @@
 - Known label noise remains: big drugs with many efficacy supplements (everolimus) can get a positive
   label from an unrelated-indication supplement (BOLERO-1 failed but Afinitor had supplements in the
   window). Indication-level matching needs openFDA drug label indications — future work.
+- Backtest after synonym fix (same 11,627 eval trials): GBM AUC 0.673 → 0.690, Brier skill vs phase
+  base rate 6.9% → 8.2% (raw Brier 0.171 not comparable: P3 positive rate rose 0.21 → 0.31). Early
+  years (2012-14) now under-predict (ECE ~0.10): fewer pre-2012 approvals in training. Watch this.
+- Session 2 cost ≈ $3; PubMed for 4.4k trials took ~10 min without an API key.

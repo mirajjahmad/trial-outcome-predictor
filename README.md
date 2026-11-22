@@ -37,8 +37,9 @@ for the latest evaluation.
    ("results may already be out"). Papers are also used to sanity-check the proxy labels
    (`trialpred label-check` → `reports/label_check.md`).
 
-Latest backtest (out-of-sample, 11.6k trials): AUC 0.67, Brier 0.156, ECE 0.04 vs. base-rate
-Brier 0.167 and logistic-regression AUC 0.66. Modest but real signal on a noisy proxy label.
+Latest backtest (out-of-sample, 11.6k trials, after drug-synonym label fix): AUC 0.69, Brier 0.171
+(8% better than the phase base rate's 0.187), ECE 0.046; logistic regression AUC 0.69. Modest but real
+signal on a noisy proxy label. Label quality vs. published papers: [reports/label_check.md](reports/label_check.md).
 
 ## Setup
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12. No API keys needed. Optional environment
