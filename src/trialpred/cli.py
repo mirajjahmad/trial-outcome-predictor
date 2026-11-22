@@ -42,6 +42,31 @@ def build_labels(
 
 
 @app.command()
+def backtest(first_year: int = typer.Option(2012), save_preds: bool = typer.Option(True)):
+    """Walk-forward backtest (no look-ahead); writes reports/backtest.md."""
+    from trialpred import model
+
+    with db.connect() as conn:
+        d = model.labelled_dataset(*model.load_tables(conn))
+    preds = model.walk_forward(d, first_year=first_year, progress=typer.echo)
+    if save_preds:
+        out = config.DATA_DIR / "backtest_predictions.csv"
+        preds.to_csv(out, index=False)
+    typer.echo(model.report(preds))
+
+
+@app.command()
+def train():
+    """Train the final model on all labelled history and save it to data/models/."""
+    from trialpred import model
+
+    with db.connect() as conn:
+        d = model.labelled_dataset(*model.load_tables(conn))
+    pipe = model.train_final(d)
+    typer.echo(f"Trained on {pipe.n_train} labelled trials; saved to {model.MODEL_PATH}")
+
+
+@app.command()
 def stats():
     """Show counts by status and phase."""
     with db.connect() as conn:

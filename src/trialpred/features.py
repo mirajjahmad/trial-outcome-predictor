@@ -231,12 +231,14 @@ def build_features(
     return f.reset_index(drop=True)
 
 
+NON_FEATURES = ["nct_id", "as_of", "label", "resolution_date", "label_source", "window_end", "start_year"]
 CATEGORICAL = ["phase", "phase_group", "endpoint", "area", "modality"]
 
 
 def model_matrix(f: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
     """One-hot categoricals, drop identifiers. Pass `columns` to align with a trained model."""
-    X = pd.get_dummies(f.drop(columns=["nct_id", "as_of"]), columns=CATEGORICAL, dtype=float)
+    drop = [c for c in NON_FEATURES if c in f.columns]
+    X = pd.get_dummies(f.drop(columns=drop), columns=CATEGORICAL, dtype=float)
     X = X.astype(float)
     if columns is not None:
         X = X.reindex(columns=columns, fill_value=0.0)
