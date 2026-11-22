@@ -27,3 +27,37 @@
   via config/ticker_overrides.csv.
 - Isotonic calibration yields step-valued probabilities (many 0.13 / 0.21). Consider smoothing
   (e.g. Platt on top, or spline calibration) later.
+
+## Session 2 (2026-11-21) — Milestone 6: enrichment
+- New modules: `ingest/pubmed.py` (E-utilities, `NCTxxxxxxxx[si]` search, batches of 40 NCT ids,
+  efetch XML; conclusion section kept), `ingest/news.py` (RSS/Atom feeds from `config/news_feeds.csv`
+  + Google News RSS search per catalyst), `ingest/sec.py` (8-Ks via EDGAR submissions JSON, needs
+  `SEC_USER_AGENT`), `readout.py` (rule-based positive/negative/unclear classifier), `enrich.py`
+  (matching news/papers/filings to trials, label check), `synonyms.py`.
+- Feed access (from this machine, 2026-11): Fierce Biotech RSS, GlobeNewswire, Endpoints → 403 to
+  bots (Cloudflare/Akamai). Did not try to evade; Fierce headlines come via Google News RSS
+  `site:fiercebiotech.com`. PR Newswire biotech/health RSS and BioSpace `news.rss` work. FDA RSS 401.
+- News→catalyst matching: drug name / code / acronym / NCT id ("drug" match) beats company name or
+  "(NASDAQ: TICK)" ("company" match). Company-name match is case-sensitive using the sponsor's own
+  capitalisation ('Sound Pharmaceuticals' matched 'light-and-sound' when case-insensitive).
+- Useful catch: catalysts whose primary completion is still in the future often have *already read
+  out* (e.g. AbbVie lutikizumab Ph3 INTREPID positive Oct 2026). `readout_news` column flags a
+  drug-specific headline with clear sentiment; wording is "results may already be out" since a drug
+  headline can be about another indication (felzartamab China approval in myeloma vs. AMR trial).
+- Readout classifier pitfalls fixed: "$2.7B" broke the same-sentence gap (decimal points now allowed);
+  "HER2-positive ... phase 3" read as positive (biomarker exclusion added). Stored paper/news sentiment
+  is from ingest time; `label-check` re-scores papers with the current classifier.
+- **Label check** (PubMed papers for 4,000 labelled trials, mostly Phase 3): 2.7k trials with
+  results papers, ~630 with clear sentiment. Stopped-for-efficacy → 83% negative papers (good);
+  fda_approval → 83% positive papers. no_fda_approval → ~75% *positive* papers: publication bias,
+  ex-US-only approvals, positive-sounding secondary analyses, and — fixable — drug-name misses.
+- **Drug synonyms** (from the label check): "Farxiga™" normalised to "farxigatm" (™/®/© now stripped);
+  code names (RAD001, CP-690,550, RO4368451) never matched approvals under generic names. Built a
+  union-find synonym map from CT.gov intervention name + other_names (skip combo names, components
+  ≤ 8 keys). First attempt applied synonyms before the focal filter → merged generics exceeded the
+  3-sponsor limit and 1.2k trials became unlabelled. Fix: focal decided on raw keys, synonyms used
+  for matching only. Result: fda_approval positives 1,285 → 1,847, label/paper agreement 42% → 55%.
+  Synonyms are applied on the label side only, not to features (avoid later-known name links).
+- Known label noise remains: big drugs with many efficacy supplements (everolimus) can get a positive
+  label from an unrelated-indication supplement (BOLERO-1 failed but Afinitor had supplements in the
+  window). Indication-level matching needs openFDA drug label indications — future work.

@@ -61,8 +61,8 @@ the DB can be rebuilt offline.
   historical trials back the estimate).
 
 ## Milestones
-Status after session 1: milestones 1-5 done (MVP: CLI catalysts with calibrated probabilities).
-Remaining: 6 (enrichment), 7 (HTML/Streamlit dashboard, MCP polish), plus model/label improvements.
+Status after session 2: milestones 1-6 done, plus the drug-synonym part of 8.
+Remaining: 7 (HTML/Streamlit dashboard, single-trial MCP prediction with explanation), rest of 8.
 
 1. [done] **Scaffold + ClinicalTrials.gov ingestion** — uv project, SQLite schema, paginated API v2 ingest,
    parser to a flat `trials` table, CLI `ingest`, tests. *(session 1)*
@@ -73,10 +73,12 @@ Remaining: 6 (enrichment), 7 (HTML/Streamlit dashboard, MCP polish), plus model/
 4. [done] **Model + walk-forward backtest + calibration report** (saved model, metrics, reliability plot).
 5. [done, CLI] **Catalyst mapping + CLI/dashboard** — ticker mapping (Nasdaq Trader list; SEC needs a contact UA), upcoming readouts with probability and
    confidence; Streamlit page.
-6. **Enrichment** — PubMed E-utilities and press-release/Fierce Biotech RSS for readout labels/news;
-   SEC 8-K filings.
+6. [done] **Enrichment** — PubMed papers by NCT id, news RSS (Fierce via Google News, PR Newswire,
+   BioSpace) + per-catalyst Google News search, optional SEC 8-Ks, rule-based readout classifier,
+   `label-check` report, "results may already be out" flag; MCP `trial_news`, `refresh_news`. *(session 2)*
 7. **Dashboard + MCP polish** — static HTML / Streamlit catalyst page, MCP tool for single-trial
    prediction with explanation; README polish.
-8. **Model/label improvements** — anticipated enrolment via CT.gov version history, drug code-name
-   ↔ generic-name linking (PubMed / openFDA synonyms), per-phase calibration, Phase 3 readout labels
-   from press releases.
+8. **Model/label improvements** — [done s2] drug code-name ↔ generic ↔ brand linking from CT.gov
+   other_names; todo: anticipated enrolment via CT.gov version history, indication-level approval
+   matching (openFDA label indications), smoother / per-phase calibration (isotonic gives many tied
+   0.13s), Phase 3 readout labels from papers/press releases as a second target.

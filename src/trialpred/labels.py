@@ -29,6 +29,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from trialpred.synonyms import build as build_synonyms
 from trialpred.textnorm import classify_why_stopped, drug_keys, sponsor_key
 
 LABEL_SCHEMA = (
@@ -75,22 +76,27 @@ def build_labels(
     cutoff: str | None = None,
     window_years: float = 3.0,
     max_focal_sponsors: int = 3,
+    synonyms: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     """Pure function: trials (as in the `trials` table) + approvals -> labels DataFrame."""
     cutoff = cutoff or date.today().isoformat()
     t = trials.astype(object).where(trials.notna(), None)  # NaN -> None for string logic
     t["pg"] = t["phases"].map(phase_group)
     t["skey"] = t["lead_sponsor"].map(sponsor_key)
+    # code name / generic / brand linking (trialpred.synonyms); outcome side only, see that module
+    syn = synonyms if synonyms is not None else build_synonyms(t["interventions"])
     t["dkeys"] = t["interventions"].map(trial_drug_keys)
     t["conds"] = t.apply(_conditions, axis=1)
 
-    # focal-drug filter: number of distinct sponsors per drug key
+    # focal-drug filter: number of distinct sponsors per (raw) drug key. Decided on raw names so that
+    # linking a code name to a widely used generic does not make the trial unlabelled; synonyms are
+    # then applied for matching only (a focal 'rad001' matches approvals / P3s filed as 'everolimus').
     sponsors_per_key: dict[str, set] = defaultdict(set)
     for keys, s in zip(t["dkeys"], t["skey"]):
         for k in keys:
             sponsors_per_key[k].add(s)
     t["focal"] = t["dkeys"].map(
-        lambda ks: {k for k in ks if len(sponsors_per_key[k]) <= max_focal_sponsors}
+        lambda ks: {syn.get(k, k) for k in ks if len(sponsors_per_key[k]) <= max_focal_sponsors}
     )
 
     # index of Phase 3 trials by focal key, for phase-transition lookups
@@ -104,7 +110,7 @@ def build_labels(
     if approvals is not None and len(approvals):
         for k, d, app in zip(approvals["drug_key"], approvals["approval_date"], approvals["application_number"]):
             if d:
-                appr_by_key[k].append((d, app))
+                appr_by_key[syn.get(k, k)].append((d, app))
 
     out = []
     for r in t.itertuples():

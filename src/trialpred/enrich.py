@@ -15,7 +15,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from trialpred import config
+from trialpred import config, readout
 from trialpred.ingest import news as news_mod
 from trialpred.ingest import pubmed, sec
 from trialpred.textnorm import _NON_DRUG, sponsor_key
@@ -191,10 +191,12 @@ def label_check(conn: sqlite3.Connection) -> pd.DataFrame:
     if not _table_exists(conn, "publications"):
         return pd.DataFrame()
     df = pd.read_sql_query(
-        "SELECT l.nct_id, l.phase_group, l.label, l.label_source, p.sentiment FROM labels l "
+        "SELECT l.nct_id, l.phase_group, l.label, l.label_source, p.title, p.conclusion FROM labels l "
         "JOIN publications p ON p.nct_id = l.nct_id WHERE l.label IS NOT NULL AND p.is_design = 0", conn)
     if df.empty:
         return df
+    # re-score with the current classifier (stored sentiment is from ingest time)
+    df["sentiment"] = [readout.classify(f"{t}. {c or ''}")[0] for t, c in zip(df["title"], df["conclusion"])]
     # majority sentiment over a trial's papers; ties / all-unclear -> 0
     agg = df.groupby(["nct_id", "phase_group", "label", "label_source"])["sentiment"].agg(
         lambda s: int(pd.Series(s).sum() > 0) - int(pd.Series(s).sum() < 0)).reset_index(name="paper_sentiment")

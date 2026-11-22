@@ -34,7 +34,9 @@ POSITIVE = [
     r"\b(met|meets|meeting|achiev(ed|es|ing)|hit(s)?|reach(ed|es)?|clear(s|ed)?)\b" + G
     + r"{0,30}\b(primary|co-primary|main|phase \w+) "
     r"(efficacy )?(end ?points?|goal|outcome)",
-    r"\bpositive\b" + G + r"{0,40}\b(topline|top-line|results?|data|readout|phase|trial|study|outcome)",
+    # not 'HER2-positive' / 'PD-L1 positive' / 'positive breast cancer' (biomarker status, not a result)
+    r"(?<![-\w])(?<!PD-L1 )(?<!HER2 )positive\b(?! (breast|lung|non|patients|disease|tumou?rs?|for|early|advanced))"
+    + G + r"{0,40}\b(topline|top-line|results?|data|readout|phase|trial|study|outcome)",
     r"\b(topline|top-line)\b" + G + r"{0,30}\bpositive\b",
     r"statistically significant (improvement|reduction|benefit|increase|difference)",
     r"significantly (improved|reduced|increased|prolonged|lowered)",

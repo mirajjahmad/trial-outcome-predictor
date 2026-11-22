@@ -77,3 +77,23 @@ def test_background_drugs_not_focal():
     lab = build_labels(pd.DataFrame(rows), None, cutoff="2026-01-01")
     assert lab["label"].isna().all()
     assert trial_drug_keys(rows[0]["interventions"]) == {"metformin"}
+
+
+def test_synonyms_link_code_and_generic_names():
+    import json
+
+    from trialpred import synonyms
+    from trialpred.textnorm import drug_key
+
+    ivs = [
+        json.dumps([{"type": "DRUG", "name": "Tofacitinib", "other_names": ["CP-690,550", "Xeljanz"]}]),
+        json.dumps([{"type": "DRUG", "name": "CP-690,550", "other_names": []}]),
+        json.dumps([{"type": "DRUG", "name": "Everolimus (RAD001)", "other_names": []}]),
+        json.dumps([{"type": "DRUG", "name": "Drug A + Drug B", "other_names": ["Drug A plus Drug B"]}]),
+        json.dumps([{"type": "DRUG", "name": "Placebo", "other_names": ["Matching placebo for tofacitinib"]}]),
+    ]
+    syn = synonyms.build(ivs)
+    assert syn["cp690550"] == syn["tofacitinib"] == syn["xeljanz"]
+    assert syn["rad001"] == syn["everolimus"]
+    assert "druga" not in syn  # combination names are not linked
+    assert drug_key("Farxiga™") == "farxiga"

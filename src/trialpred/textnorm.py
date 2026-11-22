@@ -28,7 +28,7 @@ def drug_key(name: str | None) -> str | None:
     """Normalise one drug name to a matching key ('Sitagliptin Phosphate 100 mg' -> 'sitagliptin')."""
     if not name or _NON_DRUG.search(name):
         return None
-    s = _DOSE.sub(" ", name.lower())
+    s = _DOSE.sub(" ", re.sub("[™®©]", " ", name).lower())  # strip TM / (R) / (C)
     words = [w for w in re.split(r"[^a-z0-9\-]+", s) if w and w not in _STOP_WORDS]
     key = "".join(re.sub(r"[^a-z0-9]", "", w) for w in words)
     if len(key) < 4 or key.isdigit():

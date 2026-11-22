@@ -19,6 +19,8 @@ def test_readout_classifier():
     assert readout.classify("Acme announces first patient dosed")[0] == 0
     assert readout.classify("DiaMedica Reports Third Quarter 2026 Financial Results")[0] == 0
     assert readout.classify("")[0] == 0
+    assert readout.classify("T-DM1 in HER2-positive early breast cancer: an open-label, phase 3 study")[0] == 0
+    assert readout.classify("Everolimus in HER2 positive advanced breast cancer (BOLERO-1): a phase 3 trial")[0] == 0
 
 
 PUBMED_XML = """<?xml version="1.0"?><PubmedArticleSet>
