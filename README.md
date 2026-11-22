@@ -1,3 +1,40 @@
 # Trial Outcome Predictor
 
-Build a startup-grade system that predicts clinical trial outcomes (e.g. probability of Phase 2/3 success, approval, readout positive/negative) to support biotech stock picks. Goals: ingest public data (ClinicalTrials.gov, FDA calendars and approvals, PubMed, company press releases, SEC filings), build features (phase, indication, sponsor track record, endpoints, enrollment, design quality, prior class success rates), train and backtest a model with calibrated probabilities, and map predictions to upcoming catalysts for listed biotech companies. Outputs: a data pipeline, a trained model with evaluation (calibration, backtest vs. historical outcomes, no look-ahead leakage), a simple dashboard or CLI listing upcoming catalysts with predicted probability and confidence, and a README. Constraints: use only free or public data sources initially; clearly state that this is research and not financial advice; keep costs low. The principal is interested in AI in biotech and follows Fierce Biotech. Start with a plan and milestones, then build an MVP.
+> **Research tool only — not financial or medical advice.** Probabilities are model estimates
+> built from public data; they can be wrong, and nothing here is a recommendation to buy or sell
+> any security.
+
+Predicts calibrated probabilities that industry-sponsored Phase 2/3 clinical trials succeed, and maps
+them to upcoming catalysts (expected readouts) for listed biotech companies. Uses only free public
+data: ClinicalTrials.gov, openFDA, SEC EDGAR, PubMed and press-release RSS feeds.
+
+See [PLAN.md](PLAN.md) for architecture, milestones and the leakage-control design, and
+[NOTES.md](NOTES.md) for the running log of decisions and findings.
+
+## Status
+- [x] ClinicalTrials.gov ingestion (API v2 → gzipped raw pages → SQLite `trials` table)
+- [x] CLI: `ingest`, `stats`, `upcoming` (readout calendar from primary completion dates)
+- [x] MCP server for Monty (summary, upcoming catalysts, trial details)
+- [ ] Outcome labels, point-in-time features, calibrated model + walk-forward backtest
+- [ ] Ticker mapping, predictions on catalysts, dashboard; PubMed/news/SEC enrichment
+
+## Setup
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
+
+```bash
+uv sync
+uv run trialpred ingest              # full download, ~53k trials, ~5 min, ~100 MB raw
+uv run trialpred ingest --since 2026-11-01   # incremental refresh
+uv run trialpred stats
+uv run trialpred upcoming --days 90 --phase3
+uv run pytest
+```
+
+Data goes to `data/` (override with `TRIALPRED_DATA_DIR`). Raw API pages are kept under
+`data/raw/ctgov/<timestamp>/` (git-ignored) so the database can be rebuilt offline.
+
+No API keys are needed so far.
+
+## Using it through Monty
+`monty.toml` starts the MCP server: `uv run python -m trialpred.mcp_server` (stdio). Tools:
+`database_summary`, `upcoming_catalysts`, `trial_details`.

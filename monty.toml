@@ -1,0 +1,3 @@
+[mcp]
+command = "uv"
+args = ["run", "python", "-m", "trialpred.mcp_server"]

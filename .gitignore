@@ -23,3 +23,7 @@ data/raw/
 
 .DS_Store
 Thumbs.db
+
+# Local database (rebuild with `uv run trialpred ingest`)
+data/*.db
+data/*.db-*

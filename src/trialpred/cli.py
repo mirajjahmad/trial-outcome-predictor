@@ -1,0 +1,55 @@
+"""Command line: `uv run trialpred --help`."""
+
+from __future__ import annotations
+
+import json
+
+import typer
+
+from trialpred import config, db, queries
+from trialpred.ingest import ctgov
+
+app = typer.Typer(help=f"Clinical trial outcome predictor. {config.DISCLAIMER}", no_args_is_help=True)
+
+
+@app.command()
+def ingest(
+    since: str = typer.Option(None, help="Only records updated on/after YYYY-MM-DD (incremental)."),
+    max_pages: int = typer.Option(None, help="Stop after N pages of 1000 (for quick tests)."),
+):
+    """Download industry Phase 2/3 trials from ClinicalTrials.gov into the local DB."""
+    n = ctgov.ingest(since=since, max_pages=max_pages, progress=typer.echo)
+    typer.echo(f"Done: {n} studies upserted into {config.DB_PATH}")
+
+
+@app.command()
+def stats():
+    """Show counts by status and phase."""
+    with db.connect() as conn:
+        s = queries.summary(conn)
+    typer.echo(f"Trials: {s['total']}  (last ingest: {s['last_ingest']})")
+    typer.echo("By status: " + json.dumps(s["by_status"], indent=1))
+    typer.echo("By phase: " + json.dumps(s["by_phase"], indent=1))
+
+
+@app.command()
+def upcoming(
+    days: int = typer.Option(90, help="Look-ahead window in days."),
+    sponsor: str = typer.Option(None, help="Filter by sponsor name substring."),
+    phase3: bool = typer.Option(False, help="Phase 3 only."),
+    limit: int = typer.Option(30),
+):
+    """List active trials with primary completion (likely readout) in the next N days."""
+    with db.connect() as conn:
+        rows = queries.upcoming_readouts(conn, days=days, sponsor=sponsor, phase3_only=phase3, limit=limit)
+    typer.echo(config.DISCLAIMER)
+    for r in rows:
+        typer.echo(
+            f"{r['primary_completion_date']}  {r['nct_id']}  {r['phases']:<13} "
+            f"{(r['lead_sponsor'] or '')[:28]:<28}  {(r['brief_title'] or '')[:70]}"
+        )
+    typer.echo(f"{len(rows)} trials")
+
+
+if __name__ == "__main__":
+    app()
