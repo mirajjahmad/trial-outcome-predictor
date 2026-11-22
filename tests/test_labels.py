@@ -97,3 +97,30 @@ def test_synonyms_link_code_and_generic_names():
     assert syn["rad001"] == syn["everolimus"]
     assert "druga" not in syn  # combination names are not linked
     assert drug_key("Farxiga™") == "farxiga"
+
+
+def test_condition_in_indication():
+    from trialpred.labels import condition_in_indication
+
+    text = "AFINITOR is indicated for advanced hormone receptor-positive, HER2-negative breast cancer"
+    assert condition_in_indication(["Breast Neoplasms", "Breast Carcinoma"], text)
+    assert not condition_in_indication(["Renal Cell Carcinoma"], text)
+    assert condition_in_indication(["Carcinoma, Non-Small-Cell Lung"], "for non-small cell lung cancer (NSCLC)")
+
+
+def test_supplement_needs_matching_indication():
+    trials = pd.DataFrame([
+        _trial("P3KIDNEY", "PHASE3", "COMPLETED", "2012-01-01", "2014-01-01", "Evero", cond="Renal Cell Carcinoma"),
+        _trial("P3BREAST", "PHASE3", "COMPLETED", "2012-01-01", "2014-01-01", "Evero", cond="Breast Cancer"),
+    ])
+    approvals = pd.DataFrame([
+        {"drug_key": "evero", "approval_date": "2005-01-01", "application_number": "NDA1"},  # first approval
+        {"drug_key": "evero", "approval_date": "2014-06-01", "application_number": "NDA1"},  # supplement
+    ])
+    needed = set()
+    lab = build_labels(trials, approvals, cutoff="2026-11-21", needed=needed).set_index("nct_id")
+    assert needed == {"NDA1"} and (lab["label"] == 1).all()  # unchecked without label text
+    ind = {"NDA1": "indicated for postmenopausal women with advanced breast cancer"}
+    lab = build_labels(trials, approvals, cutoff="2026-11-21", indications=ind).set_index("nct_id")
+    assert lab.loc["P3BREAST", "label"] == 1
+    assert lab.loc["P3KIDNEY", "label"] == 0

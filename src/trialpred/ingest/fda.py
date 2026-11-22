@@ -79,3 +79,55 @@ def ingest(db_path: Path | None = None, progress=print) -> int:
         conn.close()
     progress(f"{len(rows)} approval-name rows stored")
     return len(rows)
+
+
+# ------------------------------------------------------------------ label indications
+
+LABEL_URL = "https://api.fda.gov/drug/label.json"
+LABEL_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS fda_label_indications ("
+    " application_number TEXT PRIMARY KEY, indications TEXT, effective_time TEXT, fetched_at TEXT)"
+)
+
+
+def fetch_label_indications(conn, apps, max_requests: int = 900, progress=print) -> int:
+    """Current 'Indications and usage' text per NDA/BLA from the openFDA drug label API, cached in
+    `fda_label_indications` (apps with no label get an empty row, so they are not re-queried).
+    Without OPENFDA_API_KEY openFDA allows 1,000 requests per day; reruns resume where they stopped."""
+    import os
+    import time
+    from datetime import datetime, timezone
+
+    conn.execute(LABEL_SCHEMA)
+    done = {r[0] for r in conn.execute("SELECT application_number FROM fda_label_indications")}
+    todo = sorted(set(apps) - done)[:max_requests]
+    key = os.environ.get("OPENFDA_API_KEY")
+    n = 0
+    with httpx.Client(headers={"User-Agent": config.USER_AGENT}, timeout=30) as c:
+        for i, app in enumerate(todo):
+            params = {"search": f'openfda.application_number:"{app}"', "limit": 5}
+            if key:
+                params["api_key"] = key
+            r = c.get(LABEL_URL, params=params)
+            if r.status_code == 429:
+                progress("openFDA rate limit reached; run again tomorrow (or set OPENFDA_API_KEY)")
+                break
+            text, eff = "", None
+            if r.status_code == 200:
+                res = sorted(r.json().get("results", []), key=lambda x: x.get("effective_time", ""), reverse=True)
+                if res:
+                    text = " ".join(res[0].get("indications_and_usage") or [])
+                    eff = res[0].get("effective_time")
+            elif r.status_code != 404:
+                r.raise_for_status()
+            conn.execute(
+                "INSERT OR REPLACE INTO fda_label_indications VALUES (?,?,?,?)",
+                (app, text, eff, datetime.now(timezone.utc).isoformat()),
+            )
+            n += 1
+            if i % 50 == 0:
+                conn.commit()
+                progress(f"{i + 1}/{len(todo)} labels")
+            time.sleep(0.05 if key else 0.3)
+    conn.commit()
+    return n

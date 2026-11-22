@@ -28,6 +28,22 @@ def ingest_fda():
     fda.ingest(progress=typer.echo)
 
 
+@app.command("ingest-fda-labels")
+def ingest_fda_labels(max_requests: int = typer.Option(900, help="openFDA allows 1,000/day without a key.")):
+    """Fetch label indications for approvals that need an indication check, then rebuild labels."""
+    import pandas as pd
+
+    with db.connect() as conn:
+        trials = pd.read_sql("SELECT * FROM trials", conn)
+        approvals = pd.read_sql("SELECT drug_key, approval_date, application_number FROM fda_approvals", conn)
+        needed: set[str] = set()
+        labels.build_labels(trials, approvals, needed=needed)
+        typer.echo(f"{len(needed)} applications need an indication check")
+        n = fda.fetch_label_indications(conn, needed, max_requests=max_requests, progress=typer.echo)
+        typer.echo(f"fetched {n} labels")
+    build_labels(cutoff=None, window_years=3.0)
+
+
 @app.command("build-labels")
 def build_labels(
     cutoff: str = typer.Option(None, help="Data cutoff date YYYY-MM-DD (default today)."),
