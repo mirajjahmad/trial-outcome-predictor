@@ -25,7 +25,7 @@ for the latest evaluation.
    smoothed track records (sponsor, sponsor×phase, drug, area×phase, modality×phase) computed only from
    labels resolved before the prediction date. Outcome-dependent fields (actual enrolment, actual
    duration, status, results) are never used.
-4. **Model**: bag of shallow gradient-boosted trees + isotonic calibration; confidence from the bag's
+4. **Model**: bag of shallow gradient-boosted trees + Platt calibration; confidence from the bag's
    spread. **Walk-forward backtest** 2012–2023 trains only on labels resolved (and outcome windows
    closed) before each test year.
 5. **Catalysts**: active trials with primary completion in the next N days, mapped to tickers, scored
@@ -37,14 +37,21 @@ for the latest evaluation.
    ("results may already be out"). Papers are also used to sanity-check the proxy labels
    (`trialpred label-check` → `reports/label_check.md`).
 
-Latest backtest (out-of-sample, 11.6k trials, after drug-synonym label fix): AUC 0.69, Brier 0.171
-(8% better than the phase base rate's 0.187), ECE 0.046; logistic regression AUC 0.69. Modest but real
-signal on a noisy proxy label. Label quality vs. published papers: [reports/label_check.md](reports/label_check.md).
+When a Phase 3's approval match is for a drug that was already on the market, the approval only counts
+if a trial condition appears in that application's FDA label indications (openFDA drug labels,
+`trialpred ingest-fda-labels`) — so a failed trial in a new indication is not credited with an old
+drug's supplement for something else.
+
+Latest backtest (out-of-sample, 11.6k trials, session 4: indication-checked labels, Platt calibration):
+AUC 0.69, Brier 0.169 (8.5% better than the phase base rate's 0.184), ECE 0.038; isotonic calibration
+ECE 0.043, logistic regression AUC 0.68. Modest but real signal on a noisy proxy label. Early years
+(2012-14) under-predict by about 8 points (short training history); 2017 onwards ECE is 0.02-0.04. Label quality vs. published papers: [reports/label_check.md](reports/label_check.md).
 
 ## Setup
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12. No API keys needed. Optional environment
 variables (see `.env.example`): `SEC_USER_AGENT` (an app name plus a contact address — SEC refuses anonymous
-clients, so 8-K filings are skipped without it) and `NCBI_API_KEY` (faster PubMed).
+clients, so 8-K filings are skipped without it), `NCBI_API_KEY` (faster PubMed) and `OPENFDA_API_KEY`
+(free; lifts openFDA's 1,000 requests/day limit — only needed if `ingest-fda-labels` has more to fetch).
 
 ```bash
 uv sync
@@ -62,7 +69,7 @@ uv run trialpred refresh            # later: incremental update (last 30 days of
 uv run pytest
 ```
 
-Individual steps: `ingest [--since YYYY-MM-DD]`, `ingest-fda`, `ingest-tickers`, `build-labels`,
+Individual steps: `ingest [--since YYYY-MM-DD]`, `ingest-fda`, `ingest-fda-labels`, `ingest-tickers`, `build-labels`,
 `train`, `stats`, `upcoming`, `ingest-news`, `ingest-pubmed`, `ingest-sec`. News sources are listed in
 `config/news_feeds.csv` (Fierce Biotech's own RSS blocks automated clients, so it is read via a Google
 News search restricted to fiercebiotech.com).
@@ -100,7 +107,9 @@ typical one and are shown in percentage points. They explain the *model*, not bi
 
 ## Known limitations
 - Labels are proxies, not actual topline readouts; phase-transition and approval matching rely on
-  drug-name matching (code names vs. generic names are missed sometimes).
+  drug-name matching (code names vs. generic names are missed sometimes; combination products are
+  not linked to their brand). The indication check uses each drug's *current* label and word overlap,
+  so it can miss synonyms ("leg" vs "lower limb") and cannot tell HER2-positive from HER2-negative.
 - ClinicalTrials.gov returns the current record; a few registration fields may have been edited after
   the trial started. Anticipated enrolment is not used yet because only the current (actual) value
   is available without the version-history API.

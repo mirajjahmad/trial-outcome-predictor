@@ -100,7 +100,7 @@ def refresh(full: bool = typer.Option(False, help="Full CT.gov download instead 
     ingest(since=since, max_pages=None)
     ingest_fda()
     ingest_tickers()
-    build_labels(cutoff=None, window_years=3.0)
+    ingest_fda_labels(max_requests=900)  # cached: only new applications are fetched; rebuilds labels
     train()
     enrich(labelled_limit=0)
 

@@ -90,3 +90,35 @@
 - Single-trial explain takes ~10 s (build_features over full history). Acceptable for MCP.
 - Headless Chrome screenshot works for checking the page:
   `chrome --headless=new --screenshot=… file:///…/data/dashboard.html`.
+
+## Session 4 (2026-11-21) — Milestone 8: model/label improvements
+- Publishing to GitHub: the agent cannot do it (a hook blocks remote operations); Monty uploads after
+  its own secret scan. Checked: `.env.example` has only empty placeholders in every commit; no
+  key/token patterns (sk-, ghp_, github_pat_, AKIA, KEY=/TOKEN=/SECRET= with values) in any diff. The
+  only email in tracked files is the owner's own address in pyproject `authors` (uv init default, also
+  the git author) — left as is. A backtest log was committed by mistake and untracked; `data/*.log`
+  is now ignored.
+- **Feature-side synonyms**: `synonyms.dated_approvals` — a code-name/brand link counts from the
+  first_post_date of the earliest trial listing both names (max(link date, approval date)). Feature
+  `drug_previously_approved` uses it. KarXT trials are now flagged as already approved. Caveat:
+  CT.gov returns current records, so other_names added later are dated to first posting.
+- **Platt calibration** (logistic on logit of bag mean, C=100, clipped 0.01-0.99) replaced isotonic.
+  Same labels: AUC 0.690 → 0.695, Brier 0.1712 → 0.1703, log loss 0.525 → 0.519, ECE 0.046 → 0.040.
+  Isotonic is still fitted (`Pipeline.isotonic`) and reported in the backtest for comparison.
+- **Indication check**: for a P3 approval hit where the drug's first approval predates the hit, the
+  application's current openFDA label "indications and usage" must contain a trial condition (at
+  least half of the condition's specific 6-letter stems; cancer/carcinoma/tumour must match but does
+  not count; parentheticals and generic words dropped). 592 applications fetched by
+  `openfda.application_number` (123 had no label → unchecked). fda_approval positives 1,847 → 1,746.
+  A first strict version (all words) flipped 135; spot check showed misses like "Leg Spasticity" vs
+  "lower limb spasticity", hence the half rule. Flips look right: sarilumab/canakinumab in COVID,
+  vigabatrin in cocaine dependence, deferiprone in PKAN.
+- Label check vs papers unchanged (fda_approval 83% agreement, overall 54%): the flipped trials rarely
+  have papers with clear sentiment.
+- Backtest on new labels: AUC 0.690, Brier 0.1685 vs base 0.1841 (skill 8.5%), ECE 0.038.
+  Reliability: under-prediction of 3-6 points in most bins, concentrated in 2012-14 (ECE ~0.09);
+  2017+ ECE 0.02-0.04.
+- `refresh` now runs `ingest-fda-labels` (cached; only new applications are fetched) instead of a
+  bare label rebuild.
+- Not done: anticipated enrolment (API v2 has no version history), combo-product synonyms, faster
+  single-trial features. Timings: backtest ~1 min, label build ~20 s, dashboard ~40 s.

@@ -49,7 +49,7 @@ the DB can be rebuilt offline.
   fields that change after start (actual enrolment, final status, results) are never features —
   only anticipated/registration-time fields. Documented caveat: some registration fields may have been
   edited later; the version history API could fix this in future.
-- **Model:** bag of 5 shallow sklearn HistGradientBoosting models + isotonic calibration on the
+- **Model:** bag of 5 shallow sklearn HistGradientBoosting models + Platt calibration (isotonic until session 4) on the
   most recent 20% of the training window, compared against a logistic-regression baseline and the historical base rate by phase.
   **Backtest:** walk-forward by year (train on trials resolved before Jan 1 of year Y, test on trials
   whose as_of is in Y); report Brier, log-loss, AUC, reliability curves. **Censoring control:**
@@ -61,8 +61,7 @@ the DB can be rebuilt offline.
   historical trials back the estimate).
 
 ## Milestones
-Status after session 2: milestones 1-6 done, plus the drug-synonym part of 8.
-Remaining: 7 (HTML/Streamlit dashboard, single-trial MCP prediction with explanation), rest of 8.
+Status after session 4: all 8 milestones done; see Future work.
 
 1. [done] **Scaffold + ClinicalTrials.gov ingestion** — uv project, SQLite schema, paginated API v2 ingest,
    parser to a flat `trials` table, CLI `ingest`, tests. *(session 1)*
@@ -81,9 +80,17 @@ Remaining: 7 (HTML/Streamlit dashboard, single-trial MCP prediction with explana
    news; backtest calibration chart), single-trial prediction with explanation (`explain.py`:
    sampled Shapley values over feature groups vs. same-phase background trials stored on the model;
    CLI `trialpred explain`, MCP `predict_trial`, `build_dashboard`). *(session 3)*
-8. **Model/label improvements** — [done s2] drug code-name ↔ generic ↔ brand linking from CT.gov
-   other_names; todo: anticipated enrolment via CT.gov version history, indication-level approval
-   matching (openFDA label indications), smoother / per-phase calibration (isotonic gives many tied
-   0.13s), Phase 3 readout labels from papers/press releases as a second target, drug synonyms for the
-   live "previously approved" feature (KarXT is not recognised as Cobenfy), speed up single-trial
-   feature building (~10 s, dominated by full-history track records).
+8. [done] **Model/label improvements** *(sessions 2 and 4)* — drug code-name ↔ generic ↔ brand linking
+   from CT.gov other_names (labels); point-in-time synonym-aware "previously approved" feature (a link
+   counts from the first posting of the trial that listed both names; KarXT now recognised);
+   indication-level check for approval labels when the drug was already marketed (openFDA label
+   "indications and usage" per NDA/BLA, `trialpred ingest-fda-labels`); Platt calibration replacing
+   isotonic (smooth, better Brier/log loss/ECE in the backtest).
+
+## Future work (not started)
+- Anticipated enrolment: CT.gov API v2 has no version history; would need the classic site's
+  history pages (scraping ~50k records) — skipped to keep costs and load low.
+- Phase 3 readout labels from papers/press releases as a second target (topline positive/negative).
+- Combination products (e.g. "xanomeline and trospium") are not linked to their brand by synonyms.
+- Early backtest years (2012-14) under-predict by ~8 points (short training history).
+- Speed up single-trial feature building (~10 s, dominated by full-history track records).
