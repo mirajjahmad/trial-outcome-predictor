@@ -8,8 +8,10 @@ to the FDA approval under the generic / brand name.
 Safety valves: intervention entries that list many names (usually combination regimens) are skipped,
 and components larger than MAX_COMPONENT keys are dropped (a sign that combos chained unrelated drugs).
 
-Used on the outcome-label side only. Features keep the raw names, so a model input never relies on a
-name link that may only have become public later.
+Labels use the full map (`build`). Features use `dated_approvals`, which only lets a name link count
+from the first-posted date of the earliest trial that listed both names, so a model input does not
+rely on a link that was not public at prediction time. (Caveat: CT.gov returns the *current* version
+of each record, so an other_name added in a later update is dated to first posting.)
 """
 
 from __future__ import annotations
@@ -68,4 +70,38 @@ def build(interventions_json: Iterable[str | None]) -> dict[str, str]:
         if 2 <= len(members) <= MAX_COMPONENT:
             canon = min(members)
             out.update({m: canon for m in members})
+    return out
+
+
+def dated_approvals(
+    interventions_json: Iterable[str | None],
+    post_dates: Iterable[str | None],
+    first_approval: dict[str, str],
+) -> dict[str, str]:
+    """key -> earliest date by which the key was publicly known to be an FDA-approved drug, either
+    directly or through a one-hop synonym: max(link date, synonym's approval date). Only links inside
+    components accepted by `build` count."""
+    interventions_json, post_dates = list(interventions_json), list(post_dates)
+    canon = build(interventions_json)
+    link: dict[tuple[str, str], str] = {}
+    for s, d in zip(interventions_json, post_dates):
+        if not isinstance(d, str) or not d:
+            continue
+        for iv in json.loads(s or "[]"):
+            if iv.get("type") not in DRUG_TYPES:
+                continue
+            keys = sorted(_entry_keys(iv))
+            if not 2 <= len(keys) <= MAX_ENTRY_KEYS:
+                continue
+            for a in keys:
+                for b in keys:
+                    if a != b and a in canon and canon.get(a) == canon.get(b):
+                        if (a, b) not in link or d < link[(a, b)]:
+                            link[(a, b)] = d
+    out = dict(first_approval)
+    for (a, b), d in link.items():
+        if b in first_approval:
+            when = max(d, first_approval[b])
+            if a not in out or when < out[a]:
+                out[a] = when
     return out

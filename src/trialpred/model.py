@@ -1,8 +1,10 @@
 """Model training, calibration and walk-forward backtest.
 
 Pipeline (`fit_pipeline`): a bag of shallow gradient-boosted tree models (90% subsamples of the earliest
-80% of the training window, by as_of) whose mean prediction is calibrated with isotonic regression
-fitted on the most recent 20%. The spread across the bag gives a confidence signal.
+80% of the training window, by as_of) whose mean prediction is calibrated with Platt scaling (logistic
+regression on the logit of the raw score) fitted on the most recent 20%. Platt replaced isotonic in
+session 4: smooth, no flat steps that give many trials the same probability, less overfit on a small
+calibration slice. Isotonic is still fitted and scored in the backtest for comparison. The spread across the bag gives a confidence signal.
 
 Backtest (`walk_forward`): for each year Y, train only on labels *resolved* before Jan 1 of Y
 (and as_of before Y), then score trials whose as_of falls in Y. Compared against the historical
@@ -62,11 +64,28 @@ def labelled_dataset(trials, labels, approvals, window_years: float = 3.0) -> pd
 # ------------------------------------------------------------------ model
 
 
+def _logit(p):
+    p = np.clip(np.asarray(p, dtype=float), 1e-4, 1 - 1e-4)
+    return np.log(p / (1 - p))
+
+
+class PlattCalibrator:
+    """p = sigmoid(a * logit(raw) + b). Smooth and monotone (explain.py relies on monotone)."""
+
+    def fit(self, raw, y):
+        self.lr = LogisticRegression(C=100.0).fit(_logit(raw)[:, None], y)
+        return self
+
+    def predict(self, raw):
+        return np.clip(self.lr.predict_proba(_logit(raw)[:, None])[:, 1], 0.01, 0.99)
+
+
 @dataclass
 class Pipeline:
     columns: list[str]
     models: list = field(default_factory=list)
-    calibrator: IsotonicRegression | None = None
+    calibrator: PlattCalibrator | IsotonicRegression | None = None
+    isotonic: IsotonicRegression | None = None  # kept for backtest comparison
     base_rates: dict = field(default_factory=dict)
     trained_through: str | None = None
     n_train: int = 0
@@ -103,7 +122,8 @@ def fit_pipeline(d: pd.DataFrame, n_bag: int = 5, seed: int = 0) -> Pipeline:
         m.fit(X.iloc[idx], y[idx])
         pipe.models.append(m)
     raw_cal = pipe.raw(X.iloc[split:]).mean(axis=0)
-    pipe.calibrator = IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(raw_cal, y[split:])
+    pipe.calibrator = PlattCalibrator().fit(raw_cal, y[split:])
+    pipe.isotonic = IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(raw_cal, y[split:])
     pipe.base_rates = d.groupby("phase_group")["label"].mean().to_dict()
     from trialpred.explain import reference_sample
 
@@ -169,6 +189,7 @@ def walk_forward(d: pd.DataFrame, first_year: int = 2012, last_year: int | None 
             year=Y, label=test["label"].values, phase_group=test["phase_group"].values,
             label_source=test["label_source"].values,
         )
+        out["p_isotonic"] = pipe.isotonic.predict(pipe.raw(model_matrix(test, pipe.columns)).mean(axis=0))
         out["p_base"] = test["phase_group"].map(pipe.base_rates).fillna(train["label"].mean()).values
         lr, cols = fit_logistic(train)
         out["p_logit"] = lr.predict_proba(model_matrix(test, cols))[:, 1]
@@ -188,7 +209,8 @@ def report(preds: pd.DataFrame, path: Path = REPORT_PATH) -> str:
         "## Pooled out-of-sample metrics", "",
         "| model | n | AUC | Brier | log loss | ECE |", "|---|---|---|---|---|---|",
     ]
-    for name, col in [("GBM bag + isotonic", "p_success"), ("logistic regression", "p_logit"),
+    for name, col in [("GBM bag + Platt (used)", "p_success"), ("GBM bag + isotonic", "p_isotonic"),
+                      ("logistic regression", "p_logit"),
                       ("base rate by phase", "p_base")]:
         m = metrics(y, preds[col].to_numpy())
         lines.append(f"| {name} | {m['n']} | {m['auc']:.3f} | {m['brier']:.4f} | {m['log_loss']:.4f} | {m['ece']:.4f} |")

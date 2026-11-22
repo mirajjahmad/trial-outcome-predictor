@@ -11,7 +11,8 @@ Leakage rules (tested in tests/test_features.py):
    status, results, why_stopped.
 2. Track-record features (sponsor, drug, therapeutic area x phase, modality x phase) only count labels
    whose resolution_date < as_of, and never the trial's own label.
-3. "Drug already approved" only counts FDA approvals dated before as_of.
+3. "Drug already approved" only counts FDA approvals dated before as_of, directly or via a synonym
+   link first posted on CT.gov before as_of (trialpred.synonyms.dated_approvals).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from trialpred.labels import phase_group, trial_drug_keys
+from trialpred.synonyms import dated_approvals
 from trialpred.textnorm import sponsor_key
 
 AREAS = [
@@ -220,10 +222,13 @@ def build_features(
         for k, a in zip(skeys, as_of)
     ])
 
-    # drug already FDA-approved (any indication) before as_of
+    # drug already FDA-approved (any indication) before as_of, also via a code-name/brand synonym
+    # whose link was public (first posted on CT.gov) before as_of
     first_appr: dict[str, str] = {}
     if approvals is not None and len(approvals):
         first_appr = approvals.dropna(subset=["approval_date"]).groupby("drug_key")["approval_date"].min().to_dict()
+        if "first_post_date" in history.columns:
+            first_appr = dated_approvals(history["interventions"], history["first_post_date"], first_appr)
     f["drug_previously_approved"] = [
         int(any(k in first_appr and first_appr[k] < a for k in ks)) if isinstance(a, str) else 0
         for ks, a in zip(dkeys, as_of)
