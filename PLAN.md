@@ -71,14 +71,19 @@ Remaining: 7 (HTML/Streamlit dashboard, single-trial MCP prediction with explana
 3. [done] **Point-in-time features** — design quality (randomised, blinded, placebo, # arms, endpoints),
    indication/therapeutic area, modality, sponsor & class track record as-of; leakage tests.
 4. [done] **Model + walk-forward backtest + calibration report** (saved model, metrics, reliability plot).
-5. [done, CLI] **Catalyst mapping + CLI/dashboard** — ticker mapping (Nasdaq Trader list; SEC needs a contact UA), upcoming readouts with probability and
-   confidence; Streamlit page.
+5. [done] **Catalyst mapping + CLI** — ticker mapping (Nasdaq Trader list; SEC needs a contact UA), upcoming readouts with probability and
+   confidence.
 6. [done] **Enrichment** — PubMed papers by NCT id, news RSS (Fierce via Google News, PR Newswire,
    BioSpace) + per-catalyst Google News search, optional SEC 8-Ks, rule-based readout classifier,
    `label-check` report, "results may already be out" flag; MCP `trial_news`, `refresh_news`. *(session 2)*
-7. **Dashboard + MCP polish** — static HTML / Streamlit catalyst page, MCP tool for single-trial
-   prediction with explanation; README polish.
+7. [done] **Dashboard + MCP polish** — self-contained static HTML dashboard (`trialpred dashboard`:
+   sortable/filterable table with probability vs base rate, confidence, ticker, top drivers, warnings,
+   news; backtest calibration chart), single-trial prediction with explanation (`explain.py`:
+   sampled Shapley values over feature groups vs. same-phase background trials stored on the model;
+   CLI `trialpred explain`, MCP `predict_trial`, `build_dashboard`). *(session 3)*
 8. **Model/label improvements** — [done s2] drug code-name ↔ generic ↔ brand linking from CT.gov
    other_names; todo: anticipated enrolment via CT.gov version history, indication-level approval
    matching (openFDA label indications), smoother / per-phase calibration (isotonic gives many tied
-   0.13s), Phase 3 readout labels from papers/press releases as a second target.
+   0.13s), Phase 3 readout labels from papers/press releases as a second target, drug synonyms for the
+   live "previously approved" feature (KarXT is not recognised as Cobenfy), speed up single-trial
+   feature building (~10 s, dominated by full-history track records).

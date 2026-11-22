@@ -24,7 +24,10 @@ def upcoming_catalysts(
     sponsor: str | None = None,
     today: date | None = None,
     pipe=None,
-) -> pd.DataFrame:
+    return_features: bool = False,
+):
+    """Scored upcoming readouts. With return_features=True returns (table, features) where the
+    feature frame is row-aligned with the table (used for explanations)."""
     today = today or date.today()
     trials, labels, approvals = model_mod.load_tables(conn)
     end = (today + timedelta(days=days)).isoformat()
@@ -45,7 +48,7 @@ def upcoming_catalysts(
     if listed_only:
         live = live[live["ticker"].notna()]
     if live.empty:
-        return pd.DataFrame()
+        return (pd.DataFrame(), pd.DataFrame()) if return_features else pd.DataFrame()
     live = live.reset_index(drop=True)
     as_of = pd.Series(today.isoformat(), index=live.index)
     f = build_features(live, labels, approvals, as_of=as_of, history=trials)
@@ -58,4 +61,8 @@ def upcoming_catalysts(
     out["confidence"] = pred["confidence"].values
     out["base_rate"] = f["phase_group"].map(pipe.base_rates).values
     out["sponsor_history_n"] = np.rint(np.expm1(f["sponsor_n"].to_numpy())).astype(int)
-    return out.sort_values(["primary_completion_date", "ticker"]).reset_index(drop=True)
+    order = out.sort_values(["primary_completion_date", "ticker"]).index
+    out = out.loc[order].reset_index(drop=True)
+    if return_features:
+        return out, f.loc[order].reset_index(drop=True)
+    return out

@@ -65,3 +65,28 @@
   base rate 6.9% → 8.2% (raw Brier 0.171 not comparable: P3 positive rate rose 0.21 → 0.31). Early
   years (2012-14) now under-predict (ECE ~0.10): fewer pre-2012 approvals in training. Watch this.
 - Session 2 cost ≈ $3; PubMed for 4.4k trials took ~10 min without an API key.
+
+## Session 3 (2026-11-21) — Milestone 7: dashboard + explanations
+- **.env.example push block**: the file held an email-shaped example value for SEC_USER_AGENT,
+  which the secret scan flagged. Replaced with empty placeholders and rewrote the 3 unpushed commits
+  (`git filter-branch --tree-filter` on `origin/main..HEAD`, then reflog expire + gc) so the old text
+  is not in the history being pushed. README/sec.py examples no longer use an email-shaped string.
+- `explain.py`: first try (one median "typical" row, single-group ablation) was misleading: medians
+  of track-record counts describe a never-seen drug, and group effects summed to a fraction of the
+  gap. Now: background sample of 100 training rows per phase group stored on the model
+  (`Pipeline.reference`, needs `trialpred train`), sampled Shapley over 7 feature groups (phase columns
+  held at the trial's value), contributions sum exactly to raw gap, then rescaled to the calibrated
+  gap (isotonic is monotone). Tests check the sum property with an interacting fake model.
+- "Typical phase 3 trial" scores ~39% while the all-history P3 base rate is 30%: isotonic is fit on
+  the most recent 20% of training, where P3 positive rates are higher (more approvals linked since
+  the synonym fix). Text reports both numbers.
+- Known miss: KarXT (approved as Cobenfy in 2024) does not get `drug_previously_approved` because
+  drug synonyms are used only on the label side. Worth adding for live scoring (and in training with
+  point-in-time synonym dates if possible).
+- Dashboard = one static HTML file (embedded JSON + vanilla JS, light/dark via prefers-color-scheme,
+  inline SVG reliability diagram). Chose static over Streamlit: no extra dependency or server, can be
+  opened from anywhere / attached. Per-row drivers use lighter Shapley settings (25 background × 4
+  orders) so 450 rows build in ~35 s. JSON is embedded with `</` escaped.
+- Single-trial explain takes ~10 s (build_features over full history). Acceptable for MCP.
+- Headless Chrome screenshot works for checking the page:
+  `chrome --headless=new --screenshot=… file:///…/data/dashboard.html`.

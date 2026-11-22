@@ -136,6 +136,56 @@ def refresh_news() -> str:
     return f"News refreshed: {n} headlines fetched or updated in the last hour."
 
 
+@mcp.tool()
+def predict_trial(nct_id: str, top_drivers: int = 3) -> str:
+    """Predict whether one clinical trial will succeed and explain why. Give its NCT number
+    (for example NCT06585787). Returns the calibrated success probability, a confidence level, how
+    it compares with a typical trial of the same phase, the main drivers (sponsor track record, drug
+    history, indication, modality, design, endpoints, population) in percentage points, and a warning
+    if news suggests results are already out. Active trials are scored as of today; finished trials
+    as of 90 days before their readout, with the known outcome. Research only, not financial advice."""
+    from trialpred.enrich import add_news_columns
+    from trialpred.explain import explanation_text
+    from trialpred.explain import predict_trial as _predict
+    from trialpred.ingest.tickers import TickerMatcher
+
+    key = nct_id.strip().upper().replace(" ", "")
+    if not key.startswith("NCT"):
+        key = "NCT" + key
+    with db.connect() as conn:
+        try:
+            e = _predict(conn, key)
+        except FileNotFoundError:
+            return "No trained model yet. Run: uv run trialpred refresh --full"
+        except RuntimeError as err:
+            return str(err)
+        if e is None:
+            return f"{key} is not in the local database of industry phase 2 and 3 trials."
+        ticker = TickerMatcher(conn).match(e["sponsor"])
+        news = ""
+        if e["live"]:
+            import pandas as pd
+
+            row = add_news_columns(conn, pd.DataFrame([{"nct_id": key, "ticker": ticker}]))
+            news = row.iloc[0]["readout_news"]
+    return explanation_text(e, top=max(1, min(top_drivers, 7)), ticker=ticker, readout_news=news) + "\n" + config.DISCLAIMER
+
+
+@mcp.tool()
+def build_dashboard(days: int = 180) -> str:
+    """Rebuild the catalyst dashboard: a single HTML page listing upcoming readouts for listed
+    companies with success probability, confidence, ticker, top drivers and warnings such as
+    'results may already be out'. Takes about a minute. Returns where the file was saved."""
+    from trialpred import dashboard as dash
+
+    with db.connect() as conn:
+        try:
+            path, n = dash.build(conn, days=days)
+        except FileNotFoundError:
+            return "No trained model yet. Run: uv run trialpred refresh --full"
+    return f"Dashboard rebuilt with {n} upcoming readouts over the next {days} days. Open {path} in a browser."
+
+
 def main() -> None:
     mcp.run()
 

@@ -126,6 +126,39 @@ def catalysts(
     typer.echo(f"{len(df)} catalysts (showing {min(limit, len(df))}). p = model probability of the success proxy.")
 
 
+@app.command()
+def dashboard(
+    days: int = typer.Option(180, help="Look-ahead window in days."),
+    out: str = typer.Option(None, help="Output HTML path (default data/dashboard.html)."),
+    news: bool = typer.Option(True, help="Include linked news / papers (run `trialpred enrich` first)."),
+):
+    """Write a self-contained HTML catalyst dashboard (open it in a browser)."""
+    from trialpred import dashboard as dash
+
+    with db.connect() as conn:
+        path, n = dash.build(conn, days=days, out=out, news=news)
+    typer.echo(f"Dashboard with {n} upcoming readouts written to {path}")
+
+
+@app.command()
+def explain(nct_id: str, top: int = typer.Option(4, help="Number of drivers to show.")):
+    """Predict one trial and explain the main drivers of its probability."""
+    from trialpred.explain import explanation_text, predict_trial
+    from trialpred.ingest.tickers import TickerMatcher
+
+    with db.connect() as conn:
+        e = predict_trial(conn, nct_id)
+        if e is None:
+            typer.echo(f"{nct_id} is not in the local database.")
+            raise typer.Exit(1)
+        ticker = TickerMatcher(conn).match(e["sponsor"])
+    typer.echo(explanation_text(e, top=top, ticker=ticker))
+    typer.echo("Driver contributions (points vs a typical trial of the same phase):")
+    for g, v in e["drivers"]:
+        typer.echo(f"  {v * 100:+5.1f}  {g:<22} {e['facts'][g]}")
+    typer.echo(config.DISCLAIMER)
+
+
 def _catalyst_frame(conn, days: int = 180):
     from trialpred.catalysts import upcoming_catalysts
 

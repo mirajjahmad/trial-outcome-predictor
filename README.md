@@ -54,6 +54,8 @@ uv run trialpred catalysts --phase3 --sponsor "Vertex" --csv out.csv
 uv run trialpred enrich             # news feeds + per-catalyst news, PubMed papers, SEC 8-Ks
 uv run trialpred catalysts --phase3 --news      # adds latest linked headline per catalyst
 uv run trialpred context NCT06468228            # papers, news and filings for one trial
+uv run trialpred explain NCT06585787            # one trial: probability, confidence, drivers
+uv run trialpred dashboard                      # HTML catalyst dashboard -> data/dashboard.html
 uv run trialpred ingest-pubmed --no-upcoming --labelled --limit 4000 && uv run trialpred label-check
 uv run trialpred backtest           # walk-forward evaluation -> reports/backtest.md
 uv run trialpred refresh            # later: incremental update (last 30 days of CT.gov changes)
@@ -76,6 +78,25 @@ Genentech → RHHBY, …) live in `config/ticker_overrides.csv` — add rows as 
 - `database_summary` — how much data is loaded and when it was refreshed
 - `trial_news` — headlines, PubMed papers and 8-Ks for a trial (NCT number) or a ticker's upcoming readouts
 - `refresh_news` — pull the latest headlines and per-catalyst news (about a minute)
+- `predict_trial` — one trial's success probability, confidence and main drivers, explained in plain words
+- `build_dashboard` — rebuild the HTML dashboard (about a minute)
+
+## Dashboard
+`uv run trialpred dashboard [--days 180]` writes one self-contained file, `data/dashboard.html`
+(no server, works offline; regenerate after `refresh`/`enrich`). It shows summary tiles, a sortable,
+filterable table of upcoming readouts (expected date, ticker, phase, trial, probability bar against
+the phase base rate, confidence, top drivers, warnings, linked news and papers) and the backtest's
+calibration chart. Warnings: **results may already be out** (a drug-specific headline with a clear
+positive/negative tone), **low confidence** (bagged models disagree), **little sponsor history**.
+
+## Explanations
+`trialpred explain NCT…` (and MCP `predict_trial`) compare the trial with typical training trials of
+the same phase. Features are grouped (sponsor track record, drug history, indication, modality, trial
+design, endpoints, population); each group's contribution is a sampled Shapley value — the average
+change in probability when that group switches from a typical trial's values to this trial's, over
+random orders and ~100 background trials. Contributions add up to the gap between this trial and the
+typical one and are shown in percentage points. They explain the *model*, not biology: a big
+"sponsor track record" effect means the sponsor's past trials (on the proxy label) drive the number.
 
 ## Known limitations
 - Labels are proxies, not actual topline readouts; phase-transition and approval matching rely on

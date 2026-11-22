@@ -70,6 +70,7 @@ class Pipeline:
     base_rates: dict = field(default_factory=dict)
     trained_through: str | None = None
     n_train: int = 0
+    reference: pd.DataFrame | None = None  # background trials used by explain.py
 
     def raw(self, X: pd.DataFrame) -> np.ndarray:
         return np.vstack([m.predict_proba(X[self.columns])[:, 1] for m in self.models])
@@ -104,6 +105,9 @@ def fit_pipeline(d: pd.DataFrame, n_bag: int = 5, seed: int = 0) -> Pipeline:
     raw_cal = pipe.raw(X.iloc[split:]).mean(axis=0)
     pipe.calibrator = IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(raw_cal, y[split:])
     pipe.base_rates = d.groupby("phase_group")["label"].mean().to_dict()
+    from trialpred.explain import reference_sample
+
+    pipe.reference = reference_sample(X, d["phase_group"])
     return pipe
 
 
