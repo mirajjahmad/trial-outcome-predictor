@@ -1,0 +1,25 @@
+# Secrets: keep keys in .env (never committed) or your OS credential store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Data and models (too big for git; document how to fetch them instead)
+data/raw/
+*.ckpt
+*.safetensors
+*.pt
+
+.DS_Store
+Thumbs.db
