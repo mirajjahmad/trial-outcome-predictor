@@ -5,36 +5,65 @@
 > any security.
 
 Predicts calibrated probabilities that industry-sponsored Phase 2/3 clinical trials succeed, and maps
-them to upcoming catalysts (expected readouts) for listed biotech companies. Uses only free public
-data: ClinicalTrials.gov, openFDA, SEC EDGAR, PubMed and press-release RSS feeds.
+them to upcoming catalysts (expected readouts) for listed biotech and pharma companies. Uses only free
+public data: ClinicalTrials.gov, openFDA Drugs@FDA, and the Nasdaq Trader symbol directory (PubMed,
+press releases / Fierce Biotech RSS and SEC filings are next).
 
-See [PLAN.md](PLAN.md) for architecture, milestones and the leakage-control design, and
-[NOTES.md](NOTES.md) for the running log of decisions and findings.
+See [PLAN.md](PLAN.md) for architecture, milestones and the leakage-control design,
+[NOTES.md](NOTES.md) for decisions and findings, and [reports/backtest.md](reports/backtest.md)
+for the latest evaluation.
 
-## Status
-- [x] ClinicalTrials.gov ingestion (API v2 → gzipped raw pages → SQLite `trials` table)
-- [x] CLI: `ingest`, `stats`, `upcoming` (readout calendar from primary completion dates)
-- [x] MCP server for Monty (summary, upcoming catalysts, trial details)
-- [ ] Outcome labels, point-in-time features, calibrated model + walk-forward backtest
-- [ ] Ticker mapping, predictions on catalysts, dashboard; PubMed/news/SEC enrichment
+## What it does
+1. **Ingest** ~53k industry Phase 2/3 interventional trials (2000+) from ClinicalTrials.gov API v2,
+   FDA approvals (NDA/BLA originals and new-indication supplements), and ~5.5k US-listed tickers.
+2. **Label** historical trials with proxy outcomes, each with a *resolution date*:
+   stopped for efficacy/safety → 0; Phase 2 → a Phase 3 of the same novel drug in an overlapping
+   indication within 3 years → 1 (else 0); Phase 3 with US sites → FDA approval of the drug within
+   3 years → 1 (else 0). Business/enrolment stops and extension studies are left unlabelled.
+3. **Features**, point-in-time: design (randomised, masking, placebo/active comparator, arms,
+   endpoint type, purpose), therapeutic area, modality, number of drugs, prior FDA approval, and
+   smoothed track records (sponsor, sponsor×phase, drug, area×phase, modality×phase) computed only from
+   labels resolved before the prediction date. Outcome-dependent fields (actual enrolment, actual
+   duration, status, results) are never used.
+4. **Model**: bag of shallow gradient-boosted trees + isotonic calibration; confidence from the bag's
+   spread. **Walk-forward backtest** 2012–2023 trains only on labels resolved (and outcome windows
+   closed) before each test year.
+5. **Catalysts**: active trials with primary completion in the next N days, mapped to tickers, scored
+   at today's date.
+
+Latest backtest (out-of-sample, 11.6k trials): AUC 0.67, Brier 0.156, ECE 0.04 vs. base-rate
+Brier 0.167 and logistic-regression AUC 0.66. Modest but real signal on a noisy proxy label.
 
 ## Setup
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12. No API keys needed.
 
 ```bash
 uv sync
-uv run trialpred ingest              # full download, ~53k trials, ~5 min, ~100 MB raw
-uv run trialpred ingest --since 2026-11-01   # incremental refresh
-uv run trialpred stats
-uv run trialpred upcoming --days 90 --phase3
+uv run trialpred refresh --full     # download everything, label, train (~10 min first time)
+uv run trialpred catalysts --days 90            # upcoming readouts with probability + confidence
+uv run trialpred catalysts --phase3 --sponsor "Vertex" --csv out.csv
+uv run trialpred backtest           # walk-forward evaluation -> reports/backtest.md
+uv run trialpred refresh            # later: incremental update (last 30 days of CT.gov changes)
 uv run pytest
 ```
 
-Data goes to `data/` (override with `TRIALPRED_DATA_DIR`). Raw API pages are kept under
-`data/raw/ctgov/<timestamp>/` (git-ignored) so the database can be rebuilt offline.
+Individual steps: `ingest [--since YYYY-MM-DD]`, `ingest-fda`, `ingest-tickers`, `build-labels`,
+`train`, `stats`, `upcoming`.
 
-No API keys are needed so far.
+Data goes to `data/` (override with `TRIALPRED_DATA_DIR`); raw downloads are kept under `data/raw/`
+so the database can be rebuilt offline. Sponsor→ticker overrides for subsidiaries (Janssen → JNJ,
+Genentech → RHHBY, …) live in `config/ticker_overrides.csv` — add rows as you find misses.
 
 ## Using it through Monty
-`monty.toml` starts the MCP server: `uv run python -m trialpred.mcp_server` (stdio). Tools:
-`database_summary`, `upcoming_catalysts`, `trial_details`.
+`monty.toml` starts the MCP server (`uv run python -m trialpred.mcp_server`, stdio). Tools:
+- `upcoming_catalysts` — upcoming listed-company readouts with success probability and confidence
+- `trial_details` — one trial by NCT number
+- `database_summary` — how much data is loaded and when it was refreshed
+
+## Known limitations
+- Labels are proxies, not actual topline readouts; phase-transition and approval matching rely on
+  drug-name matching (code names vs. generic names are missed sometimes).
+- ClinicalTrials.gov returns the current record; a few registration fields may have been edited after
+  the trial started. Anticipated enrolment is not used yet because only the current (actual) value
+  is available without the version-history API.
+- Readout dates are estimated primary completion dates, which often slip.

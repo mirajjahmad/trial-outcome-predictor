@@ -24,21 +24,30 @@ def database_summary() -> str:
 
 
 @mcp.tool()
-def upcoming_catalysts(days: int = 60, sponsor: str = "", phase3_only: bool = True, limit: int = 10) -> str:
-    """List active trials whose primary completion (a likely data readout) falls in the next `days` days.
-    Optionally filter by sponsor name. Research only, not financial advice."""
+def upcoming_catalysts(
+    days: int = 60, sponsor: str = "", phase3_only: bool = False, sort_by: str = "date", limit: int = 10
+) -> str:
+    """Upcoming clinical trial readouts for stock-listed companies, with the model's probability of
+    success and a confidence level. A readout is expected around the trial's primary completion date.
+    days: look-ahead window. sponsor: optional company name filter. sort_by: 'date' or 'probability'.
+    Research only, not financial advice."""
+    from trialpred.catalysts import upcoming_catalysts as _catalysts
+
     with db.connect() as conn:
-        rows = queries.upcoming_readouts(
-            conn, days=days, sponsor=sponsor or None, phase3_only=phase3_only, limit=limit
-        )
-    if not rows:
-        return f"No matching readouts in the next {days} days."
+        try:
+            df = _catalysts(conn, days=days, sponsor=sponsor or None, phase3_only=phase3_only)
+        except FileNotFoundError:
+            return "No trained model yet. Run: uv run trialpred refresh --full"
+    if df.empty:
+        return f"No listed-company readouts found in the next {days} days."
+    if sort_by.startswith("prob"):
+        df = df.sort_values("p_success", ascending=False)
     lines = [
-        f"{r['lead_sponsor']}, {r['phases'].replace('|', '/').lower()}, {r['brief_title'][:80]}, "
-        f"primary completion {r['primary_completion_date']} ({r['nct_id']})"
-        for r in rows
+        f"{r.ticker}, {r.phases} trial {r.nct_id}, {(r.brief_title or '')[:70]}. Expected around "
+        f"{r.primary_completion_date}. Success probability {r.p_success:.0%}, {r.confidence} confidence."
+        for r in df.head(limit).itertuples()
     ]
-    return "\n".join(lines) + "\n" + config.DISCLAIMER
+    return f"{len(df)} readouts found. " + "\n".join(lines) + "\n" + config.DISCLAIMER
 
 
 @mcp.tool()

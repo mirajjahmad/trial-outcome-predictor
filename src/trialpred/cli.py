@@ -66,6 +66,56 @@ def train():
     typer.echo(f"Trained on {pipe.n_train} labelled trials; saved to {model.MODEL_PATH}")
 
 
+@app.command("ingest-tickers")
+def ingest_tickers():
+    """Download the listed-company universe (Nasdaq Trader symbol directory)."""
+    from trialpred.ingest import tickers
+
+    with db.connect() as conn:
+        tickers.ingest(conn, progress=typer.echo)
+
+
+@app.command()
+def refresh(full: bool = typer.Option(False, help="Full CT.gov download instead of last 30 days.")):
+    """Update everything: trials, FDA approvals, tickers, labels, model."""
+    from datetime import date, timedelta
+
+    since = None if full else (date.today() - timedelta(days=30)).isoformat()
+    ingest(since=since, max_pages=None)
+    ingest_fda()
+    ingest_tickers()
+    build_labels(cutoff=None, window_years=3.0)
+    train()
+
+
+@app.command()
+def catalysts(
+    days: int = typer.Option(120, help="Look-ahead window in days."),
+    phase3: bool = typer.Option(False, help="Phase 3 only."),
+    sponsor: str = typer.Option(None, help="Filter by sponsor name substring."),
+    all_sponsors: bool = typer.Option(False, help="Include unlisted / unmatched sponsors."),
+    csv: str = typer.Option(None, help="Also write the table to this CSV path."),
+    limit: int = typer.Option(50),
+):
+    """Upcoming readouts for listed companies with predicted success probability and confidence."""
+    from trialpred.catalysts import upcoming_catalysts
+
+    with db.connect() as conn:
+        df = upcoming_catalysts(conn, days=days, listed_only=not all_sponsors, phase3_only=phase3, sponsor=sponsor)
+    typer.echo(config.DISCLAIMER)
+    if df.empty:
+        typer.echo("No matching catalysts.")
+        return
+    if csv:
+        df.to_csv(csv, index=False)
+    for r in df.head(limit).itertuples():
+        typer.echo(
+            f"{r.primary_completion_date}  {str(r.ticker or '-'):<6} {r.phases:<6} p={r.p_success:.2f} "
+            f"({r.confidence:<6}) {r.nct_id}  {(r.brief_title or '')[:60]}"
+        )
+    typer.echo(f"{len(df)} catalysts (showing {min(limit, len(df))}). p = model probability of the success proxy.")
+
+
 @app.command()
 def stats():
     """Show counts by status and phase."""

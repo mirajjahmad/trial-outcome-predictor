@@ -1,0 +1,67 @@
+sponsor_pattern,ticker
+^Merck Sharp,MRK
+^Merck & Co,MRK
+^Janssen,JNJ
+^Johnson & Johnson,JNJ
+^Actelion,JNJ
+^Genentech,RHHBY
+Hoffmann-La Roche,RHHBY
+^Roche,RHHBY
+^Chugai,RHHBY
+^Eli Lilly,LLY
+^Loxo Oncology,LLY
+^Bristol-Myers Squibb,BMY
+^Celgene,BMY
+^Juno Therapeutics,BMY
+^Karuna,BMY
+^AbbVie,ABBV
+^Allergan,ABBV
+^Pharmacyclics,ABBV
+^Pfizer,PFE
+^Seagen,PFE
+^Wyeth,PFE
+^Array BioPharma,PFE
+^Novartis,NVS
+^Sandoz,SDZNY
+^AstraZeneca,AZN
+^MedImmune,AZN
+^Alexion,AZN
+^GlaxoSmithKline,GSK
+^GSK,GSK
+^ViiV,GSK
+^Sanofi,SNY
+^Genzyme,SNY
+^Bioverativ,SNY
+^Novo Nordisk,NVO
+^Takeda,TAK
+^Shire,TAK
+^Millennium Pharmaceuticals,TAK
+^Amgen,AMGN
+^Horizon Therapeutics,AMGN
+^Gilead,GILD
+^Kite,GILD
+^Regeneron,REGN
+^Vertex,VRTX
+^Biogen,BIIB
+^Bayer,BAYRY
+^Boehringer,
+^Astellas,ALPMY
+^Daiichi Sankyo,DSNKY
+^Eisai,ESALY
+^Otsuka,OTSKY
+^Moderna,MRNA
+^BioNTech,BNTX
+^argenx,ARGX
+^Alnylam,ALNY
+^Incyte,INCY
+^Jazz Pharmaceuticals,JAZZ
+^BeiGene,ONC
+^Ipsen,IPSEY
+^UCB,UCBJY
+^Teva,TEVA
+^Viatris,VTRS
+^Mylan,VTRS
+^Ionis,IONS
+^Sarepta,SRPT
+^Neurocrine,NBIX
+^Exelixis,EXEL

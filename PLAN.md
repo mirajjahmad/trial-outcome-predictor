@@ -23,6 +23,7 @@ src/trialpred/
   model.py           training, calibration, walk-forward backtest
   catalysts.py       upcoming readouts for listed sponsors + predictions
   cli.py             `trialpred ...` command line (typer)
+  ingest/tickers.py  Nasdaq Trader symbol directory + sponsor->ticker matching (config/ticker_overrides.csv)
   mcp_server.py      stdio MCP server for Monty
 dashboard/ (streamlit, optional)
 tests/
@@ -48,25 +49,34 @@ the DB can be rebuilt offline.
   fields that change after start (actual enrolment, final status, results) are never features —
   only anticipated/registration-time fields. Documented caveat: some registration fields may have been
   edited later; the version history API could fix this in future.
-- **Model:** gradient boosting (sklearn HistGradientBoosting / LightGBM) + isotonic / Platt
-  calibration, compared against a logistic-regression baseline and the historical base rate by phase.
+- **Model:** bag of 5 shallow sklearn HistGradientBoosting models + isotonic calibration on the
+  most recent 20% of the training window, compared against a logistic-regression baseline and the historical base rate by phase.
   **Backtest:** walk-forward by year (train on trials resolved before Jan 1 of year Y, test on trials
-  started in Y); report Brier, log-loss, AUC, reliability curves.
+  whose as_of is in Y); report Brier, log-loss, AUC, reliability curves. **Censoring control:**
+  positives resolve faster than negatives, so training only uses trials whose whole outcome window
+  (primary completion + 3y) closed before Y; without this the model was badly over-confident.
 - **Catalysts:** recruiting/active trials whose primary completion date falls in the next N months,
   sponsor mapped to a ticker via SEC `company_tickers.json` + fuzzy name matching (with a manual
   override CSV). Confidence = calibrated probability plus a support score (how many comparable
   historical trials back the estimate).
 
 ## Milestones
-1. **Scaffold + ClinicalTrials.gov ingestion** — uv project, SQLite schema, paginated API v2 ingest,
+Status after session 1: milestones 1-5 done (MVP: CLI catalysts with calibrated probabilities).
+Remaining: 6 (enrichment), 7 (HTML/Streamlit dashboard, MCP polish), plus model/label improvements.
+
+1. [done] **Scaffold + ClinicalTrials.gov ingestion** — uv project, SQLite schema, paginated API v2 ingest,
    parser to a flat `trials` table, CLI `ingest`, tests. *(session 1)*
-2. **Outcome labels** — whyStopped classifier (rules), phase-transition linkage, resolution dates,
+2. [done] **Outcome labels** — whyStopped classifier (rules), phase-transition linkage, resolution dates,
    label stats; openFDA approvals ingest.
-3. **Point-in-time features** — design quality (randomised, blinded, placebo, # arms, endpoints),
+3. [done] **Point-in-time features** — design quality (randomised, blinded, placebo, # arms, endpoints),
    indication/therapeutic area, modality, sponsor & class track record as-of; leakage tests.
-4. **Model + walk-forward backtest + calibration report** (saved model, metrics, reliability plot).
-5. **Catalyst mapping + CLI/dashboard** — SEC ticker mapping, upcoming readouts with probability and
+4. [done] **Model + walk-forward backtest + calibration report** (saved model, metrics, reliability plot).
+5. [done, CLI] **Catalyst mapping + CLI/dashboard** — ticker mapping (Nasdaq Trader list; SEC needs a contact UA), upcoming readouts with probability and
    confidence; Streamlit page.
 6. **Enrichment** — PubMed E-utilities and press-release/Fierce Biotech RSS for readout labels/news;
    SEC 8-K filings.
-7. **MCP server + monty.toml + README polish** (basic MCP server is added early, extended here).
+7. **Dashboard + MCP polish** — static HTML / Streamlit catalyst page, MCP tool for single-trial
+   prediction with explanation; README polish.
+8. **Model/label improvements** — anticipated enrolment via CT.gov version history, drug code-name
+   ↔ generic-name linking (PubMed / openFDA synonyms), per-phase calibration, Phase 3 readout labels
+   from press releases.
