@@ -1,3 +1,6 @@
 [mcp]
 command = "uv"
 args = ["run", "python", "-m", "trialpred.mcp_server"]
+
+[view]                               # what Monty and the project dashboard open
+file = "data/dashboard.html"         # written by: uv run trialpred dashboard
