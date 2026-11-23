@@ -71,6 +71,33 @@ def test_approvals_only_before_as_of():
     assert f.loc["A", "drug_previously_approved"] == 1
 
 
+def test_precomputed_context_matches_and_cache_invalidates(tmp_path):
+    import os
+    from trialpred import features as F
+
+    lab = _labels({"A": (1, "2013-01-01"), "B": (0, "2014-06-01")})
+    full = build_features(TRIALS, lab)
+    one = TRIALS[TRIALS.nct_id == "C"].reset_index(drop=True)
+    ctx = F.history_context(TRIALS, lab)
+    f1 = build_features(one, None, as_of=pd.Series(["2015-10-03"]), ctx=ctx)
+    pd.testing.assert_frame_equal(f1, full[full.nct_id == "C"].reset_index(drop=True))
+
+    dbf, pkl = tmp_path / "x.db", tmp_path / "ctx.pkl"
+    dbf.write_bytes(b"v1")
+    F._MEMO.clear()
+    c1 = F.cached_context(TRIALS, lab, None, db_path=dbf, path=pkl)
+    F._MEMO.clear()
+    asof = pd.Series(["2015-10-03"])
+    c2 = F.cached_context(TRIALS, None, None, db_path=dbf, path=pkl)  # loaded from disk, labels unused
+    pd.testing.assert_frame_equal(build_features(one, None, as_of=asof, ctx=c2), f1)
+    dbf.write_bytes(b"v2 changed")  # database changed -> rebuilt from the new labels
+    os.utime(dbf, ns=(1, 1))
+    c3 = F.cached_context(TRIALS, _labels({"A": (0, "2013-01-01")}), None, db_path=dbf, path=pkl)
+    f3 = build_features(one, None, as_of=asof, ctx=c3)
+    assert f3.at[0, "sponsor_n"] == np.log1p(1) and f3.at[0, "sponsor_rate"] == (0 + 5 * 0.25) / 6
+    F._MEMO.clear()
+
+
 def test_model_matrix_alignment():
     f = build_features(TRIALS, _labels({"A": (1, "2013-01-01")}))
     X = model_matrix(f)

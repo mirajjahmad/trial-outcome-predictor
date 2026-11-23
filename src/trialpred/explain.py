@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from trialpred import model as model_mod
-from trialpred.features import as_of_dates, build_features, model_matrix
+from trialpred.features import context_for, as_of_dates, build_features, model_matrix
 from trialpred.queries import ACTIVE_STATUSES
 
 GROUPS: dict[str, list[str]] = {
@@ -153,7 +153,7 @@ def predict_trial(conn: sqlite3.Connection, nct_id: str, pipe=None, today: date 
     row = row.reset_index(drop=True)
     live = row.at[0, "overall_status"] in ACTIVE_STATUSES
     as_of = as_of_dates(row, today=(today or date.today()).isoformat(), live=live)
-    f = build_features(row, labels, approvals, as_of=as_of, history=trials)
+    f = build_features(row, labels, approvals, as_of=as_of, history=trials, ctx=context_for(conn, trials, labels, approvals))
     pipe = pipe or model_mod.load_model()
     pred = pipe.predict(f).iloc[0]
     X = model_matrix(f, pipe.columns)

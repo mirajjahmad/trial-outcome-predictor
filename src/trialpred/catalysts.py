@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from trialpred import model as model_mod
-from trialpred.features import build_features
+from trialpred.features import context_for, build_features
 from trialpred.ingest.tickers import TickerMatcher
 from trialpred.labels import EXTENSION_RE
 from trialpred.queries import ACTIVE_STATUSES
@@ -51,7 +51,7 @@ def upcoming_catalysts(
         return (pd.DataFrame(), pd.DataFrame()) if return_features else pd.DataFrame()
     live = live.reset_index(drop=True)
     as_of = pd.Series(today.isoformat(), index=live.index)
-    f = build_features(live, labels, approvals, as_of=as_of, history=trials)
+    f = build_features(live, labels, approvals, as_of=as_of, history=trials, ctx=context_for(conn, trials, labels, approvals))
     pipe = pipe or model_mod.load_model()
     pred = pipe.predict(f)
     out = live[["primary_completion_date", "ticker", "lead_sponsor", "nct_id", "phases", "brief_title",
