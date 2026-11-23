@@ -57,10 +57,60 @@ def parse(records: list[dict]) -> list[tuple]:
     return rows
 
 
+COMBO_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS fda_combos ("
+    " application_number TEXT PRIMARY KEY, approval_date TEXT, brand_keys TEXT, ingredient_keys TEXT)"
+)
+
+
+def parse_combos(records: list[dict]) -> list[tuple]:
+    """Approved NDA/BLA combination products: (application, original approval date, brand keys JSON,
+    ingredient keys JSON) for applications whose products have >= 2 distinct active-ingredient keys.
+    Lets a trial's code name ('LCZ696') be linked to the brand ('Entresto') when the trial lists
+    the exact ingredient combination ('sacubitril/valsartan') next to the code name."""
+    rows = []
+    for app in records:
+        num = str(app.get("application_number", ""))
+        if not num.startswith(("NDA", "BLA")):
+            continue
+        brands, ingr = set(), set()
+        for p in app.get("products", []) or []:
+            if p.get("brand_name") and drug_key(p["brand_name"]):
+                brands.add(drug_key(p["brand_name"]))
+            for ai in p.get("active_ingredients", []) or []:
+                k = drug_key(ai.get("name"))
+                if k:
+                    ingr.add(k)
+        brands -= ingr
+        dates = [_date(s.get("submission_status_date")) for s in app.get("submissions", []) or []
+                 if s.get("submission_status") == "AP" and s.get("submission_type") == "ORIG"]
+        dates = [d for d in dates if d]
+        if len(ingr) >= 2 and brands and dates:
+            rows.append((num, min(dates), json.dumps(sorted(brands)), json.dumps(sorted(ingr))))
+    return rows
+
+
+def _zip_path() -> Path:
+    return Path(config.RAW_DIR) / "openfda" / "drug-drugsfda.json.zip"
+
+
+def store_combos(conn, records: list[dict]) -> int:
+    rows = parse_combos(records)
+    conn.execute(COMBO_SCHEMA)
+    conn.execute("DELETE FROM fda_combos")
+    conn.executemany("INSERT OR REPLACE INTO fda_combos VALUES (?,?,?,?)", rows)
+    conn.commit()
+    return len(rows)
+
+
+def load_cached_records() -> list[dict]:
+    with zipfile.ZipFile(_zip_path()) as z:
+        return json.loads(z.read(z.namelist()[0])).get("results", [])
+
+
 def ingest(db_path: Path | None = None, progress=print) -> int:
-    raw = Path(config.RAW_DIR) / "openfda"
-    raw.mkdir(parents=True, exist_ok=True)
-    zpath = raw / "drug-drugsfda.json.zip"
+    zpath = _zip_path()
+    zpath.parent.mkdir(parents=True, exist_ok=True)
     progress("downloading Drugs@FDA bulk file...")
     with httpx.Client(headers={"User-Agent": config.USER_AGENT}, timeout=120, follow_redirects=True) as c:
         resp = c.get(URL)
@@ -75,9 +125,10 @@ def ingest(db_path: Path | None = None, progress=print) -> int:
         conn.execute("DELETE FROM fda_approvals")
         conn.executemany("INSERT INTO fda_approvals VALUES (?,?,?,?,?,?,?)", rows)
         conn.commit()
+        n_combo = store_combos(conn, data.get("results", []))
     finally:
         conn.close()
-    progress(f"{len(rows)} approval-name rows stored")
+    progress(f"{len(rows)} approval-name rows and {n_combo} combination products stored")
     return len(rows)
 
 

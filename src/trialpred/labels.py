@@ -29,7 +29,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from trialpred.synonyms import build as build_synonyms
+from trialpred.synonyms import build as build_synonyms, combo_approval_rows
 from trialpred.textnorm import classify_why_stopped, drug_keys, sponsor_key
 
 LABEL_SCHEMA = (
@@ -227,6 +227,9 @@ def run(conn: sqlite3.Connection, cutoff: str | None = None, window_years: float
         approvals = pd.read_sql("SELECT drug_key, approval_date, application_number FROM fda_approvals", conn)
     except Exception:  # table not ingested yet
         approvals = None
+    extra = combo_approval_rows(conn, trials, dated=False)  # code names of combination products
+    if approvals is not None and extra is not None and len(extra):
+        approvals = pd.concat([approvals, extra], ignore_index=True)
     try:
         ind = pd.read_sql("SELECT application_number, indications FROM fda_label_indications", conn)
         indications = dict(zip(ind["application_number"], ind["indications"].fillna("")))

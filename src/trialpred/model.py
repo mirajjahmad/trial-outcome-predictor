@@ -30,6 +30,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from trialpred import config
+from trialpred.synonyms import combo_approval_rows
 from trialpred.features import build_features, model_matrix
 
 MODEL_PATH = config.DATA_DIR / "models" / "model.joblib"
@@ -46,6 +47,9 @@ def load_tables(conn: sqlite3.Connection):
         approvals = pd.read_sql("SELECT drug_key, approval_date FROM fda_approvals", conn)
     except Exception:
         approvals = None
+    extra = combo_approval_rows(conn, trials, dated=True)  # code names of combination products
+    if approvals is not None and extra is not None and len(extra):
+        approvals = pd.concat([approvals, extra[["drug_key", "approval_date"]]], ignore_index=True)
     return trials, labels, approvals
 
 
