@@ -31,3 +31,6 @@ data/models/
 data/*.csv
 data/*.html
 data/*.log
+
+# Everything under data/ is generated or downloaded (databases, backups, models, logs)
+data/
