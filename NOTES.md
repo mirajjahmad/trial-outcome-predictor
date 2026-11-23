@@ -122,3 +122,37 @@
   bare label rebuild.
 - Not done: anticipated enrolment (API v2 has no version history), combo-product synonyms, faster
   single-trial features. Timings: backtest ~1 min, label build ~20 s, dashboard ~40 s.
+
+## Session 5 (2026-11-23) — Milestone 9: optional extras
+- **Speed**: profiling showed single-trial `build_features` spent ~10-30 s on history-wide work
+  (design features of all 53k trials, synonym map, `dated_approvals`). Split into
+  `history_context()` → `HistoryContext` (track-record indexes, sponsor start dates, synonym-aware
+  first-approval dates). Every lookup is as-of filtered at query time, so one context serves any date.
+  `cached_context` memoises in-process and pickles to `data/models/history_context.pkl`, keyed by
+  (CONTEXT_VERSION, maturity settings, DB path, size, mtime_ns); `context_for(conn, …)` picks the right
+  file for the connection (no caching for in-memory DBs). Verified identical to the old builder on the
+  full history and on 300 live trials. `trialpred explain` ≈5 s end to end (start-up + load_tables +
+  Shapley). **Bump CONTEXT_VERSION if history_context's logic changes.**
+- **Combination products**: `fda_combos` (841 NDA/BLA with ≥2 ingredient keys; brand keys = brand
+  names minus ingredient keys) parsed from the cached Drugs@FDA zip (`ingest-fda` refreshes it).
+  `synonyms.combo_links`: an intervention entry listing a combo string whose ingredient keys equal a
+  product's ingredients *exactly* links the entry's other names to that application. Dropped: arm
+  placeholders (`_JUNK_KEY`), names already in fda_approvals or a prefix of one ("tenofovir"), codes
+  matching >1 ingredient set, and codes that some entry lists next to exactly one of the ingredients
+  (AD-4833 = pioglitazone alone; "LCZ696 (sacubitril, valsartan)" lists both so it is kept).
+  ~150 code keys. Labels: approval date; features: max(approval, first posting of the linking trial).
+  11 P3 labels flipped to fda_approval (LCZ696→Entresto ×3, QVA149→Utibron ×2, ATM-AVI→Emblaveo,
+  DR-1011→Lybrel ×2, Dymista, Ryzodeg, Quartette). The first, looser version (subset match) produced
+  wrong hits such as Symbicort→Breztri and pioglitazone trials→Actoplus Met.
+- **Early-year under-prediction — root cause**: not short history. In the 2012 fold the calibration
+  slice (as_of 2008) had positive rate 0.23 ≈ test 0.25, but mean prediction on the test year was 0.16.
+  Raw scores drifted because track-record *rates* drifted: area×phase rate 0.52 in the 2008 slice vs
+  0.35 for 2012 trials. Successes resolve early (phase transition any time), failures at the window
+  end (no transition after 3 y), so labels counted at resolution are success-heavy early in the data.
+  Fix: for area×phase and modality×phase, a trial enters the record at max(resolution, primary
+  completion + 3 y) ("mature"). Leakage-safe (only ever later). Tried on all five records: ECE 0.018
+  but AUC 0.671 (sponsor/drug recency matters) — so sponsor/drug still count at resolution.
+  Backtest: AUC 0.691 → 0.699, Brier 0.1685 → 0.1662, log loss 0.515 → 0.509, ECE 0.038 → 0.022.
+  Mean pred vs observed 2012-14: 0.19/0.25, 0.23/0.28, 0.20/0.26 (was 0.16/0.25, 0.18/0.28, 0.17/0.26).
+- Model retrained, dashboard rebuilt. KarXT-only trials (NCT05511363) now show the drug as already
+  approved (Cobenfy via the combo link) — 53% vs 32% typical.

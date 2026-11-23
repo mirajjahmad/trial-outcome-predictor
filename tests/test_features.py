@@ -41,6 +41,12 @@ def test_track_record_uses_only_past_resolutions():
     assert abs(f.loc["C", "sponsor_rate"] - (1 + 5 * 0.25) / (2 + 5)) < 1e-9
     # A (as_of 2011-10-03) sees nothing
     assert f.loc["A", "sponsor_n"] == 0
+    # broad base-rate features count a trial only once its outcome window closed: A's closed
+    # 2015-01-01, B's (primary completion 2013 + 3y) only in 2016, so C's area x phase record has A only
+    assert abs(f.loc["C", "area_phase_n"] - np.log1p(1)) < 1e-9
+    from trialpred.features import history_context
+    g = build_features(TRIALS, lab, ctx=history_context(TRIALS, lab, mature_years=None)).set_index("nct_id")
+    assert abs(g.loc["C", "area_phase_n"] - np.log1p(2)) < 1e-9
 
 
 def test_future_labels_do_not_change_features():

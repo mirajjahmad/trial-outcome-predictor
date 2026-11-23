@@ -203,15 +203,34 @@ class HistoryContext:
     first_appr: dict  # drug key -> first date it was publicly known as FDA-approved
 
 
-def history_context(history: pd.DataFrame, labels: pd.DataFrame, approvals: pd.DataFrame | None = None) -> HistoryContext:
+MATURE_WINDOW_YEARS = 3.0  # = the label outcome window (labels.build_labels window_years)
+MATURE_FEATURES = {"area_phase", "modality_phase"}  # broad base-rate features; see history_context
+
+
+def history_context(history: pd.DataFrame, labels: pd.DataFrame, approvals: pd.DataFrame | None = None,
+                    mature_years: float | None = MATURE_WINDOW_YEARS) -> HistoryContext:
+    """`mature_years`: for the broad base-rate features (MATURE_FEATURES), a labelled trial enters
+    the track record only once its whole outcome window
+    (primary completion + mature_years) has closed, not at its resolution date. Successes resolve
+    faster than failures (a phase transition can happen any time, a 'no transition' failure only
+    at the window end), so counting labels as they resolve inflated early track-record rates
+    (area x phase ~0.52 in 2008 vs ~0.35 in 2012) and made the backtest under-predict early years.
+    Sponsor and drug records keep counting at resolution: they are sparse and recent news matters
+    (making them mature too cost ~0.02 AUC). None = count everything at resolution."""
     hist = pd.DataFrame({
         "nct_id": history["nct_id"].values,
         "skey": history["lead_sponsor"].map(sponsor_key).values,
         "start": history["start_date"].values,
+        "pcd": history["primary_completion_date"].values,
     })
     lab = labels[labels["label"].notna() & labels["resolution_date"].notna()][["nct_id", "label", "resolution_date"]]
-    lab = lab.merge(hist[["nct_id", "skey"]], on="nct_id", how="inner").reset_index(drop=True)
+    lab = lab.merge(hist[["nct_id", "skey", "pcd"]], on="nct_id", how="inner").reset_index(drop=True)
     lab["label"] = lab["label"].astype(float)
+    mature = lab.copy()
+    if mature_years is not None:
+        pcd = pd.to_datetime(lab["pcd"], errors="coerce")
+        wend = (pcd + pd.Timedelta(days=round(365.25 * mature_years))).dt.strftime("%Y-%m-%d")
+        mature["resolution_date"] = np.where(wend.notna() & (wend > lab["resolution_date"]), wend, lab["resolution_date"])
     # design attributes are only needed for labelled trials
     lt = history.drop_duplicates("nct_id").set_index("nct_id").loc[lab["nct_id"]].reset_index()
     lf = design_features(lt)
@@ -219,7 +238,8 @@ def history_context(history: pd.DataFrame, labels: pd.DataFrame, approvals: pd.D
         _track_keys(s, sorted(trial_drug_keys(iv)), pg, a, m)
         for s, iv, pg, a, m in zip(lab["skey"], lt["interventions"], lf["phase_group"], lf["area"], lf["modality"])
     ]
-    groups = {name: _key_groups(lab.assign(keys=[k[name] for k in lab_keys])) for name in TRACK_RECORDS}
+    groups = {name: _key_groups((mature if name in MATURE_FEATURES else lab).assign(keys=[k[name] for k in lab_keys]))
+              for name in TRACK_RECORDS}
 
     hs = hist.dropna(subset=["start"]).sort_values("start", kind="stable")
     starts = {k: g["start"].to_numpy(dtype=str) for k, g in hs.groupby("skey")}
@@ -278,6 +298,7 @@ def build_features(
 
 
 CONTEXT_PATH = Path(DATA_DIR) / "models" / "history_context.pkl"
+CONTEXT_VERSION = 2  # bump when history_context's logic changes, to invalidate on-disk caches
 _MEMO: dict = {}
 
 
@@ -287,7 +308,8 @@ def cached_context(trials, labels, approvals, db_path: Path | None = None, path:
     db_path = Path(db_path or DB_PATH)
     path = Path(path or CONTEXT_PATH)
     st = db_path.stat() if db_path.exists() else None
-    key = (str(db_path), st.st_size, st.st_mtime_ns) if st else None
+    key = (CONTEXT_VERSION, MATURE_WINDOW_YEARS, tuple(sorted(MATURE_FEATURES)), str(db_path),
+           st.st_size, st.st_mtime_ns) if st else None
     if key and _MEMO.get("key") == key:
         return _MEMO["ctx"]
     ctx = None

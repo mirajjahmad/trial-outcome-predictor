@@ -40,12 +40,19 @@ for the latest evaluation.
 When a Phase 3's approval match is for a drug that was already on the market, the approval only counts
 if a trial condition appears in that application's FDA label indications (openFDA drug labels,
 `trialpred ingest-fda-labels`) — so a failed trial in a new indication is not credited with an old
-drug's supplement for something else.
+drug's supplement for something else. Code names of combination products are linked to the approved
+brand when a trial lists the exact ingredient combination next to the code name (LCZ696 →
+Entresto, QVA149 → Utibron; `fda_combos` table, built by `ingest-fda`).
 
-Latest backtest (out-of-sample, 11.6k trials, session 4: indication-checked labels, Platt calibration):
-AUC 0.69, Brier 0.169 (8.5% better than the phase base rate's 0.184), ECE 0.038; isotonic calibration
-ECE 0.043, logistic regression AUC 0.68. Modest but real signal on a noisy proxy label. Early years
-(2012-14) under-predict by about 8 points (short training history); 2017 onwards ECE is 0.02-0.04. Label quality vs. published papers: [reports/label_check.md](reports/label_check.md).
+Single-trial scoring (`explain`, MCP `predict_trial`) reuses a cached history index
+(`data/models/history_context.pkl`, rebuilt automatically whenever the database changes): about 5 s
+end to end, most of it start-up; the first call after a refresh takes ~15 s more.
+
+Latest backtest (out-of-sample, 11.6k trials, session 5: mature base-rate track records, combination
+products linked): AUC 0.70, Brier 0.166 (10% better than the phase base rate's 0.184), log loss 0.509,
+ECE 0.022; isotonic calibration ECE 0.026, logistic regression AUC 0.69. Modest but real signal on a
+noisy proxy label. Early years (2012-14) still under-predict by about 5 points (was 8-10 before the
+area/modality track records waited for each trial's full outcome window). Label quality vs. published papers: [reports/label_check.md](reports/label_check.md).
 
 ## Setup
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12. No API keys needed. Optional environment
@@ -108,7 +115,7 @@ typical one and are shown in percentage points. They explain the *model*, not bi
 ## Known limitations
 - Labels are proxies, not actual topline readouts; phase-transition and approval matching rely on
   drug-name matching (code names vs. generic names are missed sometimes; combination products are
-  not linked to their brand). The indication check uses each drug's *current* label and word overlap,
+  only linked when some trial lists the code name next to the exact ingredient combination). The indication check uses each drug's *current* label and word overlap,
   so it can miss synonyms ("leg" vs "lower limb") and cannot tell HER2-positive from HER2-negative.
 - ClinicalTrials.gov returns the current record; a few registration fields may have been edited after
   the trial started. Anticipated enrolment is not used yet because only the current (actual) value

@@ -61,7 +61,7 @@ the DB can be rebuilt offline.
   historical trials back the estimate).
 
 ## Milestones
-Status after session 4: all 8 milestones done; see Future work.
+Status after session 5: all 9 milestones done; see Future work.
 
 1. [done] **Scaffold + ClinicalTrials.gov ingestion** — uv project, SQLite schema, paginated API v2 ingest,
    parser to a flat `trials` table, CLI `ingest`, tests. *(session 1)*
@@ -87,10 +87,14 @@ Status after session 4: all 8 milestones done; see Future work.
    "indications and usage" per NDA/BLA, `trialpred ingest-fda-labels`); Platt calibration replacing
    isotonic (smooth, better Brier/log loss/ECE in the backtest).
 
+9. [done] **Optional extras** *(session 5)* — cached history context (`features.HistoryContext`,
+   `cached_context`): single-trial features in milliseconds, identical output; combination products
+   (`fda_combos` + `synonyms.combo_links`, exact ingredient-set match); "mature" area x phase and
+   modality x phase track records (count a trial only after its outcome window closes) fixing the
+   success-biased early base rates: AUC 0.691 → 0.699, Brier 0.1685 → 0.1662, ECE 0.038 → 0.022.
+
 ## Future work (not started)
 - Anticipated enrolment: CT.gov API v2 has no version history; would need the classic site's
   history pages (scraping ~50k records) — skipped to keep costs and load low.
 - Phase 3 readout labels from papers/press releases as a second target (topline positive/negative).
-- Combination products (e.g. "xanomeline and trospium") are not linked to their brand by synonyms.
-- Early backtest years (2012-14) under-predict by ~8 points (short training history).
-- Speed up single-trial feature building (~10 s, dominated by full-history track records).
+- Early backtest years (2012-14) still under-predict by ~5 points (was 8-10).
