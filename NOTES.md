@@ -162,3 +162,12 @@
 - `main`/`origin/main` contain old data files (model.joblib, backtest_predictions.csv, backtest_s4.log, chk_tmp.py) — public data only, no personal info. The 114 MB `data/trialpred.db.bak_s5` exists only on the local branch `backup/before-bak-removal` (not on main); delete that branch before any mirror push.
 - Personal data: owner's Gmail address was in `pyproject.toml` authors (removed this session) and remains in every commit's author/committer field and in older versions of pyproject.toml. Publishing would expose it. Repo NOT made public; owner to decide (accept it, or rewrite history with a GitHub noreply address, e.g. `git filter-repo --mailmap`, then force-push).
 - The session sandbox blocks remote/visibility operations, so visibility must be changed by the owner/Monty: `gh repo edit --visibility public --accept-visibility-change-consequences`.
+
+## Session 7 — history rewrite (2026-11-26)
+- Backup of the original repo (all refs incl. `backup/before-bak-removal`, old SHAs; main was af7df8c): `data/history-backup/original-all-refs.bundle` (gitignored; restore with `git clone <bundle>`).
+- Rewrote `main` with git-filter-repo (`uvx git-filter-repo --partial --refs main --mailmap ... --replace-text ...`): author and committer email set to `255455529+mirajjahmad@users.noreply.github.com` (GitHub id 255455529, login mirajjahmad); old `pyproject.toml` versions had the `, email = "<gmail>"` part stripped from the authors line. Final tree identical to af7df8c. 24 commits; old tip af7df8c, new tip d2975c0.
+- Deleted local branch `backup/before-bak-removal` (it is in the bundle) and `refs/original`. Re-scan of every commit on main: 0 hits in author/committer fields, file contents or commit messages; 0 hits in the working tree. Repo-local `user.email` set to the noreply address.
+- The session hook blocks sending commits to GitHub, so the forced update and the visibility change are left to Monty, in this order (do NOT make it public first, or the old history with the Gmail stays visible):
+  1. `git push --force-with-lease=main:af7df8c origin main`
+  2. `gh repo edit --visibility public --accept-visibility-change-consequences`
+  3. Check: `gh repo view --json visibility` and that `gh api repos/mirajjahmad/<repo>/commits --jq '.[].commit.author.email'` shows only the noreply address.
