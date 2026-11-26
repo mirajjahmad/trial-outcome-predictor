@@ -156,3 +156,9 @@
   Mean pred vs observed 2012-14: 0.19/0.25, 0.23/0.28, 0.20/0.26 (was 0.16/0.25, 0.18/0.28, 0.17/0.26).
 - Model retrained, dashboard rebuilt. KarXT-only trials (NCT05511363) now show the drug as already
   approved (Cobenfy via the combo link) — 53% vs 32% typical.
+
+## Session 6 — publication readiness scan (2026-11-26)
+- Scanned every blob reachable from all refs for API keys/tokens (sk-, ghp_, github_pat_, AKIA, KEY=/TOKEN=/SECRET=, private keys), local paths (C:\Users, /Users, /home) and emails. No secrets or local paths found. `.env.example` holds only empty placeholders.
+- `main`/`origin/main` contain old data files (model.joblib, backtest_predictions.csv, backtest_s4.log, chk_tmp.py) — public data only, no personal info. The 114 MB `data/trialpred.db.bak_s5` exists only on the local branch `backup/before-bak-removal` (not on main); delete that branch before any mirror push.
+- Personal data: owner's Gmail address was in `pyproject.toml` authors (removed this session) and remains in every commit's author/committer field and in older versions of pyproject.toml. Publishing would expose it. Repo NOT made public; owner to decide (accept it, or rewrite history with a GitHub noreply address, e.g. `git filter-repo --mailmap`, then force-push).
+- The session sandbox blocks remote/visibility operations, so visibility must be changed by the owner/Monty: `gh repo edit --visibility public --accept-visibility-change-consequences`.
